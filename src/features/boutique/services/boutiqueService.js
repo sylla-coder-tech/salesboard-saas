@@ -295,17 +295,18 @@ export async function getProduitsBoutiquePublique(boutiqueId) {
  */
 export async function passerCommande(payload) {
   const { data, error } = await supabase.functions.invoke('passer-commande', {
+    // Les prix, le total et les frais de livraison sont recalculés côté serveur :
+    // on n'envoie que les produits et quantités.
     body: {
-      entreprise_id:    payload.entreprise_id,
       boutique_id:      payload.boutique_id,
       client_nom:       payload.client_nom,
       client_telephone: payload.client_telephone,
       client_adresse:   payload.client_adresse || null,
-      lignes:           payload.lignes,
-      total:            payload.total,
+      lignes: (payload.lignes || []).map((l) => ({
+        produit_id: l.produit_id,
+        quantite:   l.quantite,
+      })),
       notes:            payload.notes || null,
-      frais_livraison:  payload.frais_livraison || 0,
-      livraison_incluse: payload.livraison_incluse || false,
     },
   });
 

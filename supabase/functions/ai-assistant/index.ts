@@ -8,6 +8,9 @@ const corsHeaders = {
   'Content-Type': 'application/json',
 }
 
+const MAX_HISTORY = 20
+const MAX_MESSAGE_CHARS = 4000
+
 function jsonResponse(body: Record<string, unknown>, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -132,7 +135,6 @@ Pour les questions générales ou études de marché, utilise tes connaissances 
 
 Deno.serve(async (req) => {
   try {
-    console.log('[ai-assistant] Requête reçue:', req.method)
 
     if (req.method === 'OPTIONS') {
       return new Response('ok', { headers: corsHeaders })
@@ -141,19 +143,14 @@ Deno.serve(async (req) => {
     // Vérifier l'authentification
     const authHeader = req.headers.get('Authorization')
     if (!authHeader) {
-      console.log('[ai-assistant] Pas de header Authorization')
       return jsonResponse({ error: 'Non autorisé.' }, 401)
     }
 
-    console.log('[ai-assistant] Auth header présent')
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL')
     const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
     const groqApiKey = Deno.env.get('GROQ_API_KEY')
 
-    console.log('[ai-assistant] SUPABASE_URL:', supabaseUrl ? 'OK' : 'MANQUANT')
-    console.log('[ai-assistant] SUPABASE_SERVICE_ROLE_KEY:', supabaseKey ? 'OK' : 'MANQUANT')
-    console.log('[ai-assistant] GROQ_API_KEY:', groqApiKey ? 'OK' : 'MANQUANT')
 
     if (!supabaseUrl || !supabaseKey) {
       return jsonResponse({ error: 'Variables Supabase manquantes.' }, 500)
@@ -169,7 +166,6 @@ Deno.serve(async (req) => {
     const token = authHeader.replace('Bearer ', '')
     const { data: { user }, error: authError } = await supabase.auth.getUser(token)
 
-    console.log('[ai-assistant] Auth user:', user ? user.id : 'ERREUR', authError?.message || '')
 
     if (authError || !user) {
       return jsonResponse({ error: 'Session invalide.' }, 401)
@@ -177,7 +173,6 @@ Deno.serve(async (req) => {
 
     const { messages, context } = await req.json()
 
-    console.log('[ai-assistant] Messages reçus:', messages?.length || 0)
 
     if (!messages || !Array.isArray(messages) || messages.length === 0) {
       return jsonResponse({ error: 'Messages manquants.' }, 400)
@@ -188,14 +183,14 @@ Deno.serve(async (req) => {
     // Formater l'historique des messages pour Groq
     const groqMessages = [
       { role: 'system', content: systemPrompt },
-      ...messages.map((m: { role: string; text: string }) => ({
+      // Limite la taille de l'historique envoyé pour maîtriser les coûts Groq.
+      ...messages.slice(-MAX_HISTORY).map((m: { role: string; text: string }) => ({
         role: m.role === 'assistant' ? 'assistant' : 'user',
-        content: m.text,
+        content: String(m.text ?? '').slice(0, MAX_MESSAGE_CHARS),
       })),
     ]
 
     // Appel à l'API Groq
-    console.log('[ai-assistant] Appel Groq en cours...')
     const groqResponse = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
       headers: {
@@ -210,27 +205,23 @@ Deno.serve(async (req) => {
       }),
     })
 
-    console.log('[ai-assistant] Groq status:', groqResponse.status)
 
     if (!groqResponse.ok) {
-      const errorData = await groqResponse.json()
-      console.log('[ai-assistant] Groq erreur:', JSON.stringify(errorData))
+      const errorText = await groqResponse.text()
+      console.error('[ai-assistant] Groq', groqResponse.status, errorText)
       return jsonResponse(
-        { error: errorData?.error?.message || "Erreur lors de l\u2019appel \u00e0 Groq." },
-        500
+        { error: "L'assistant est momentanément indisponible. Réessayez dans un instant." },
+        502
       )
     }
 
     const groqData = await groqResponse.json()
-    console.log('[ai-assistant] Groq réponse reçue OK')
     const answer = groqData?.choices?.[0]?.message?.content || 'Aucune réponse générée.'
 
     return jsonResponse({ answer })
 
   } catch (err) {
-    return jsonResponse(
-      { error: err instanceof Error ? err.message : 'Erreur interne.' },
-      500
-    )
+    console.error('[ai-assistant] unexpected', err)
+    return jsonResponse({ error: 'Erreur interne.' }, 500)
   }
 })

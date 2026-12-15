@@ -18,7 +18,8 @@ function jsonResponse(body: Record<string, unknown>, status = 200) {
  * Ex : CMD-2024-0001, CMD-2024-0042, CMD-2025-0001
  */
 async function genererNumeroCommande(
-  supabase: ReturnType<typeof createClient>,
+  // deno-lint-ignore no-explicit-any
+  supabase: any,
   entrepriseId: string
 ): Promise<string> {
   const annee = new Date().getFullYear().toString()
@@ -47,6 +48,13 @@ async function genererNumeroCommande(
   return `${prefixe}${sequenceStr}`
 }
 
+const MAX_LIGNES = 50
+const MAX_QUANTITE = 1000
+
+function texte(value: unknown, max: number): string {
+  return String(value ?? '').trim().slice(0, max)
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
@@ -54,21 +62,33 @@ Deno.serve(async (req) => {
 
   try {
     const {
-      entreprise_id,
       boutique_id,
       client_nom,
       client_telephone,
       client_adresse,
       lignes,
-      total,
       notes,
-      frais_livraison,
-      livraison_incluse,
     } = await req.json()
 
     // Validation basique
-    if (!entreprise_id || !boutique_id || !client_nom || !client_telephone || !lignes?.length) {
+    if (!boutique_id || !client_nom || !client_telephone || !Array.isArray(lignes) || !lignes.length) {
       return jsonResponse({ error: 'Données manquantes.' }, 400)
+    }
+
+    if (lignes.length > MAX_LIGNES) {
+      return jsonResponse({ error: 'Trop de produits dans la commande.' }, 400)
+    }
+
+    // Regroupe les quantités par produit (le client n'envoie que produit_id + quantite ;
+    // nom, prix et total sont TOUJOURS recalculés ici à partir de la base).
+    const quantites = new Map<string, number>()
+    for (const ligne of lignes) {
+      const produitId = String(ligne?.produit_id ?? '')
+      const quantite = Number(ligne?.quantite)
+      if (!produitId || !Number.isInteger(quantite) || quantite < 1 || quantite > MAX_QUANTITE) {
+        return jsonResponse({ error: 'Ligne de commande invalide.' }, 400)
+      }
+      quantites.set(produitId, (quantites.get(produitId) || 0) + quantite)
     }
 
     // Utilise la service role key pour bypasser le RLS
@@ -77,10 +97,11 @@ Deno.serve(async (req) => {
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
     )
 
-    // Vérifie que la boutique existe et est active
+    // Vérifie que la boutique existe et est active.
+    // L'entreprise est celle de la boutique, jamais celle envoyée par le client.
     const { data: boutique, error: boutiqueError } = await supabase
       .from('boutiques')
-      .select('id, actif, entreprise_id')
+      .select('id, actif, entreprise_id, frais_livraison_defaut, livraison_incluse_defaut')
       .eq('id', boutique_id)
       .eq('actif', true)
       .maybeSingle()
@@ -89,36 +110,90 @@ Deno.serve(async (req) => {
       return jsonResponse({ error: 'Boutique introuvable ou inactive.' }, 404)
     }
 
-    // Génère le numéro de commande unique
-    const numero_commande = await genererNumeroCommande(supabase, entreprise_id)
+    // Charge les produits réellement publiés dans CETTE boutique
+    const { data: produitsBoutique, error: produitsError } = await supabase
+      .from('boutique_produits')
+      .select('produit_id, prix_vente, produits (id, nom, reference, prixUnitaire, stock)')
+      .eq('boutique_id', boutique.id)
+      .in('produit_id', [...quantites.keys()])
 
-    // Insère la commande avec le numéro
-    const { data, error } = await supabase
-      .from('commandes')
-      .insert([{
-        entreprise_id,
-        boutique_id,
-        numero_commande,
-        client_nom: String(client_nom).trim(),
-        client_telephone: String(client_telephone).trim(),
-        client_adresse: client_adresse ? String(client_adresse).trim() : null,
-        lignes,
-        total: Number(total) || 0,
-        notes: notes ? String(notes).trim() : null,
-        frais_livraison: Number(frais_livraison) || 0,
-        livraison_incluse: Boolean(livraison_incluse),
-        statut: 'en_attente',
-      }])
-      .select()
-      .single()
-
-    if (error) {
-      return jsonResponse({ error: error.message }, 500)
+    if (produitsError) {
+      console.error('[passer-commande] produits', produitsError)
+      return jsonResponse({ error: 'Impossible de vérifier les produits.' }, 500)
     }
 
-    return jsonResponse({ success: true, commande: data })
+    const parId = new Map(
+      (produitsBoutique || []).map((row) => [String(row.produit_id), row])
+    )
+
+    const lignesCalculees = []
+    for (const [produitId, quantite] of quantites) {
+      const row = parId.get(produitId)
+      // deno-lint-ignore no-explicit-any
+      const produit = row?.produits as any
+      if (!row || !produit) {
+        return jsonResponse({ error: "Un produit de votre panier n'est plus disponible." }, 400)
+      }
+      if (Number(produit.stock || 0) < quantite) {
+        return jsonResponse(
+          { error: `Stock insuffisant pour « ${produit.nom} ».` },
+          400
+        )
+      }
+      const prixUnitaire = row.prix_vente ? Number(row.prix_vente) : Number(produit.prixUnitaire || 0)
+      lignesCalculees.push({
+        produit_id: produit.id,
+        nom: produit.nom,
+        reference: produit.reference,
+        quantite,
+        prix_unitaire: prixUnitaire,
+        sous_total: prixUnitaire * quantite,
+      })
+    }
+
+    const sousTotal = lignesCalculees.reduce((s, l) => s + l.sous_total, 0)
+    const fraisLivraison = Number(boutique.frais_livraison_defaut || 0)
+    const livraisonIncluse = Boolean(boutique.livraison_incluse_defaut)
+    const total = livraisonIncluse ? sousTotal : sousTotal + fraisLivraison
+
+    // Insère la commande. En cas de collision sur le numéro (deux commandes
+    // simultanées), on régénère un numéro et on réessaie.
+    for (let tentative = 0; tentative < 5; tentative++) {
+      const numero_commande = await genererNumeroCommande(supabase, boutique.entreprise_id)
+
+      const { data, error } = await supabase
+        .from('commandes')
+        .insert([{
+          entreprise_id: boutique.entreprise_id,
+          boutique_id: boutique.id,
+          numero_commande,
+          client_nom: texte(client_nom, 120),
+          client_telephone: texte(client_telephone, 40),
+          client_adresse: client_adresse ? texte(client_adresse, 300) : null,
+          lignes: lignesCalculees,
+          total,
+          notes: notes ? texte(notes, 1000) : null,
+          frais_livraison: fraisLivraison,
+          livraison_incluse: livraisonIncluse,
+          statut: 'en_attente',
+        }])
+        .select()
+        .single()
+
+      if (!error) {
+        return jsonResponse({ success: true, commande: data })
+      }
+
+      if (error.code !== '23505') {
+        console.error('[passer-commande] insert', error)
+        return jsonResponse({ error: "Impossible d'enregistrer la commande." }, 500)
+      }
+    }
+
+    return jsonResponse({ error: 'Le service est très sollicité, veuillez réessayer.' }, 503)
 
   } catch (err) {
-    return jsonResponse({ error: err instanceof Error ? err.message : 'Erreur interne.' }, 500)
+    console.error('[passer-commande] unexpected', err)
+    return jsonResponse({ error: 'Erreur interne.' }, 500)
   }
 })

@@ -8,6 +8,10 @@ const corsHeaders = {
   'Content-Type': 'application/json',
 }
 
+// Rôles qu'un owner / admin d'entreprise peut attribuer à un nouveau membre.
+const TEAM_ROLES = ['admin', 'vendeur', 'comptable', 'lecteur']
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
 function jsonResponse(body: Record<string, unknown>, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -19,6 +23,17 @@ Deno.serve(async (req) => {
   try {
     if (req.method === 'OPTIONS') {
       return new Response('ok', { headers: corsHeaders })
+    }
+
+    // 0) Authentifier l'appelant : la fonction est déployée avec verify_jwt = false,
+    //    c'est donc ici que l'on vérifie la session.
+    const authHeader = req.headers.get('Authorization') || ''
+    const accessToken = authHeader.replace(/^Bearer\s+/i, '').trim()
+    if (!accessToken) {
+      return jsonResponse(
+        { step: 'auth', error: 'UNAUTHORIZED', message: 'Authentification requise.' },
+        401
+      )
     }
 
     const { entreprise_id, email, role, redirectTo } = await req.json()
@@ -39,28 +54,97 @@ Deno.serve(async (req) => {
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
     )
 
-    const cleanEmail = String(email).trim().toLowerCase()
-    const cleanRole = String(role).trim().toLowerCase()
-    const token = crypto.randomUUID()
-
-    // 1) Vérifier si email déjà utilisé dans auth
-    const { data: existingUsers, error: listUsersError } =
-      await supabaseAdmin.auth.admin.listUsers()
-
-    if (listUsersError) {
+    const { data: authData, error: authError } = await supabaseAdmin.auth.getUser(accessToken)
+    const caller = authData?.user
+    if (authError || !caller) {
       return jsonResponse(
-        {
-          step: 'list_users',
-          error: listUsersError.message,
-          message: "Impossible de vérifier si l'email existe déjà.",
-        },
-        500
+        { step: 'auth', error: 'UNAUTHORIZED', message: 'Session invalide ou expirée.' },
+        401
       )
     }
 
-    const alreadyUsed = (existingUsers?.users || []).some(
-      (user) => String(user.email || '').toLowerCase() === cleanEmail
-    )
+    const { data: callerProfile, error: callerProfileError } = await supabaseAdmin
+      .from('profils')
+      .select('id, entreprise_id, role, role_plateforme')
+      .eq('id', caller.id)
+      .maybeSingle()
+
+    if (callerProfileError || !callerProfile) {
+      return jsonResponse(
+        { step: 'auth', error: 'FORBIDDEN', message: 'Profil introuvable.' },
+        403
+      )
+    }
+
+    const cleanEmail = String(email).trim().toLowerCase()
+    const cleanRole = String(role).trim().toLowerCase()
+    const isSuperAdmin = callerProfile.role_plateforme === 'super_admin'
+
+    if (!EMAIL_REGEX.test(cleanEmail)) {
+      return jsonResponse(
+        { step: 'validation', error: 'INVALID_EMAIL', message: 'Adresse email invalide.' },
+        400
+      )
+    }
+
+    // 1) Autorisations :
+    //    - super admin : peut inviter dans n'importe quelle entreprise, y compris un propriétaire ;
+    //    - owner / admin : uniquement dans SA propre entreprise, et jamais un rôle "owner".
+    if (isSuperAdmin) {
+      if (![...TEAM_ROLES, 'owner'].includes(cleanRole)) {
+        return jsonResponse(
+          { step: 'validation', error: 'INVALID_ROLE', message: 'Rôle invalide.' },
+          400
+        )
+      }
+    } else {
+      const callerRole = String(callerProfile.role || '').toLowerCase()
+      const sameCompany = callerProfile.entreprise_id === entreprise_id
+      if (!sameCompany || !['owner', 'admin'].includes(callerRole)) {
+        return jsonResponse(
+          {
+            step: 'auth',
+            error: 'FORBIDDEN',
+            message: "Vous n'avez pas le droit d'inviter des membres dans cette entreprise.",
+          },
+          403
+        )
+      }
+      if (!TEAM_ROLES.includes(cleanRole)) {
+        return jsonResponse(
+          { step: 'validation', error: 'INVALID_ROLE', message: 'Rôle invalide.' },
+          400
+        )
+      }
+    }
+
+    const token = crypto.randomUUID()
+
+    // 2) Vérifier si email déjà utilisé dans auth (en parcourant toutes les pages :
+    //    listUsers() seul ne renvoie que les 50 premiers comptes)
+    let alreadyUsed = false
+    for (let page = 1; page <= 100 && !alreadyUsed; page++) {
+      const { data: usersPage, error: listUsersError } =
+        await supabaseAdmin.auth.admin.listUsers({ page, perPage: 1000 })
+
+      if (listUsersError) {
+        console.error('[invite-company-user] listUsers', listUsersError)
+        return jsonResponse(
+          {
+            step: 'list_users',
+            error: 'LIST_USERS_FAILED',
+            message: "Impossible de vérifier si l'email existe déjà.",
+          },
+          500
+        )
+      }
+
+      const users = usersPage?.users || []
+      alreadyUsed = users.some(
+        (user) => String(user.email || '').toLowerCase() === cleanEmail
+      )
+      if (users.length < 1000) break
+    }
 
     if (alreadyUsed) {
       return jsonResponse(
@@ -73,7 +157,7 @@ Deno.serve(async (req) => {
       )
     }
 
-    // 2) Vérifier si une invitation active existe déjà
+    // 3) Vérifier si une invitation active existe déjà
     const { data: existingInvitation, error: existingInvitationError } =
       await supabaseAdmin
         .from('invitations_entreprise')
@@ -87,7 +171,7 @@ Deno.serve(async (req) => {
       return jsonResponse(
         {
           step: 'check_existing_invitation',
-          error: existingInvitationError.message,
+          error: 'CHECK_INVITATION_FAILED',
           message: "Impossible de vérifier les invitations existantes.",
         },
         500
@@ -106,7 +190,7 @@ Deno.serve(async (req) => {
       )
     }
 
-    // 3) Enregistrer d’abord l’invitation
+    // 4) Enregistrer d’abord l’invitation
     const invitationPayload = {
       entreprise_id,
       email: cleanEmail,
@@ -125,20 +209,18 @@ Deno.serve(async (req) => {
       .single()
 
     if (invitationError) {
+      console.error('[invite-company-user] insert invitation', invitationError)
       return jsonResponse(
         {
           step: 'insert_invitation',
-          error: invitationError.message,
-          details: invitationError.details,
-          hint: invitationError.hint,
-          code: invitationError.code,
+          error: 'INSERT_INVITATION_FAILED',
           message: "Impossible d'enregistrer l'invitation.",
         },
         400
       )
     }
 
-    // 4) Construire un redirectTo FIABLE avec le token métier
+    // 5) Construire un redirectTo FIABLE avec le token métier
     const baseRedirect =
       redirectTo || 'http://localhost:5173/accept-invitation'
 
@@ -146,7 +228,7 @@ Deno.serve(async (req) => {
       ? `${baseRedirect}&token=${encodeURIComponent(token)}`
       : `${baseRedirect}?token=${encodeURIComponent(token)}`
 
-    // 5) Tenter d’envoyer l’email
+    // 6) Tenter d’envoyer l’email
     const { error: inviteError } = await supabaseAdmin.auth.admin.inviteUserByEmail(
       cleanEmail,
       {
@@ -198,7 +280,7 @@ Deno.serve(async (req) => {
       )
     }
 
-    // 6) Marquer l’email comme envoyé
+    // 7) Marquer l’email comme envoyé
     await supabaseAdmin
       .from('invitations_entreprise')
       .update({
@@ -212,14 +294,13 @@ Deno.serve(async (req) => {
       message: 'Invitation envoyée avec succès.',
       invitation_saved: true,
       email_sent: true,
-      token,
-      redirect_to_used: safeRedirectTo,
     })
   } catch (err) {
+    console.error('[invite-company-user] unexpected', err)
     return jsonResponse(
       {
         step: 'unexpected',
-        error: err instanceof Error ? err.message : 'Erreur interne',
+        error: 'INTERNAL_ERROR',
         message: "Une erreur interne s'est produite pendant l'envoi de l'invitation.",
       },
       500
