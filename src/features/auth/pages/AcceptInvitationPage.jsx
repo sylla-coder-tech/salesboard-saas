@@ -213,9 +213,8 @@ export default function AcceptInvitationPage() {
         error: finalizeError,
       } = await supabase.functions.invoke('finalize-invitation-acceptance', {
         body: {
+          // L'identité est lue côté serveur depuis la session (jeton JWT).
           invitation_token: invitation.token,
-          user_id: session.user.id,
-          email: session.user.email,
         },
       });
 
