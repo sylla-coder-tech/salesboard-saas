@@ -262,30 +262,15 @@ export async function getBoutiquePublique(slug) {
  * Charge les produits publics d'une boutique (stock > 0 uniquement)
  */
 export async function getProduitsBoutiquePublique(boutiqueId) {
-  const { data, error } = await supabase
-    .from('boutique_produits')
-    .select(`
-      prix_vente,
-      produits (
-        id, nom, reference, prixUnitaire, stock, image_url
-      )
-    `)
-    .eq('boutique_id', boutiqueId)
-    .order('ordre', { ascending: true });
+  // Fonction SQL dédiée : accessible sans compte, ne renvoie que les champs
+  // utiles à la boutique (voir supabase/migrations/securite_rls.sql).
+  const { data, error } = await supabase.rpc('produits_boutique_publique', {
+    p_boutique_id: boutiqueId,
+  });
 
   if (error) throw error;
 
-  return (data || [])
-    .map((row) => {
-      if (!row.produits) return null;
-      return {
-        ...row.produits,
-        // Prix affiché = prix de vente personnalisé si défini, sinon prix du catalogue
-        prixUnitaire: row.prix_vente ? Number(row.prix_vente) : row.produits.prixUnitaire,
-        prixOriginal: row.produits.prixUnitaire, // prix de gros (pour le calcul du bénéfice)
-      };
-    })
-    .filter((p) => p && Number(p.stock || 0) > 0);
+  return (data || []).filter((p) => p && Number(p.stock || 0) > 0);
 }
 
 // ─── COMMANDES ────────────────────────────────────────────────────────────
@@ -321,30 +306,13 @@ export async function passerCommande(payload) {
  * Utilisé par la page de suivi /suivi/:numero
  */
 export async function getCommandePublique(numeroCommande) {
-  const { data, error } = await supabase
-    .from('commandes')
-    .select(`
-      id,
-      numero_commande,
-      statut,
-      total,
-      frais_livraison,
-      livraison_incluse,
-      client_nom,
-      client_telephone,
-      client_adresse,
-      notes,
-      lignes,
-      created_at,
-      boutiques (
-        id, slug, nom_boutique, couleur_principale
-      )
-    `)
-    .eq('numero_commande', numeroCommande.toUpperCase())
-    .maybeSingle();
+  // Une seule commande, par son numéro exact, avec le téléphone masqué.
+  const { data, error } = await supabase.rpc('suivre_commande', {
+    p_numero: String(numeroCommande || '').trim().toUpperCase(),
+  });
 
   if (error) throw error;
-  return data;
+  return data || null;
 }
 
 /**
