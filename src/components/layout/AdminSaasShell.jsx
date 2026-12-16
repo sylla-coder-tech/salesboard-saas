@@ -1,5 +1,6 @@
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { useEffect, useState } from 'react';
+import { PageLoader } from '../PageLoader';
+import { Suspense, useEffect, useState } from 'react';
 import { Menu } from 'lucide-react';
 import { signOutUser } from '../../features/auth/services/authService';
 import { useAuthContextData } from '../../features/auth/services/useAuthContext';
@@ -34,9 +35,13 @@ export default function AdminSaasShell() {
     setMobileMenuOpen((prev) => !prev);
   }
 
-  useEffect(() => {
-    closeMobileMenu();
-  }, [location.pathname]);
+  // Ferme le menu mobile quand la page change (ajustement pendant le rendu,
+  // plutôt qu'un setState dans un useEffect qui provoque un rendu en cascade).
+  const [lastPathname, setLastPathname] = useState(location.pathname);
+  if (lastPathname !== location.pathname) {
+    setLastPathname(location.pathname);
+    setMobileMenuOpen(false);
+  }
 
   useEffect(() => {
     function handleResize() {
@@ -127,7 +132,9 @@ export default function AdminSaasShell() {
 
         <main className="page-content">
           <div className="page-section">
-            <Outlet context={{ profile }} />
+            <Suspense fallback={<PageLoader />}>
+              <Outlet context={{ profile }} />
+            </Suspense>
           </div>
         </main>
       </div>

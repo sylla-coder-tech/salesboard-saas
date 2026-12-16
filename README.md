@@ -1,16 +1,64 @@
-# React + Vite
+# SalesBoard
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Application SaaS de gestion commerciale : ventes, stock, clients, crédits, dépenses,
+factures, rapports, équipe et boutique en ligne avec prise de commande.
 
-Currently, two official plugins are available:
+## Stack
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+- **Front** : React 19 + Vite, PWA (`vite-plugin-pwa`), déployé sur Vercel
+- **Back** : Supabase (Postgres + RLS, Auth, Edge Functions Deno)
+- **Vercel** : `api/og-boutique.js` génère les aperçus de partage (Open Graph) des boutiques
 
-## React Compiler
+## Démarrer en local
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+```bash
+npm install
+cp .env.example .env.local   # puis remplir les valeurs
+npm run dev
+```
 
-## Expanding the ESLint configuration
+## Scripts
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+| Commande | Rôle |
+|---|---|
+| `npm run dev` | Serveur de développement |
+| `npm run build` | Build de production dans `dist/` |
+| `npm run lint` | ESLint |
+| `npm run preview` | Prévisualiser le build |
+
+## Supabase
+
+### Edge Functions (`supabase/functions`)
+
+| Fonction | Rôle | Authentification |
+|---|---|---|
+| `invite-company-user` | Invite un membre (owner/admin de l'entreprise ou super admin) | Vérifiée dans la fonction |
+| `get-invitation-by-token` | Lit une invitation à partir de son token | Token d'invitation |
+| `finalize-invitation-acceptance` | Rattache l'utilisateur connecté à l'entreprise | Vérifiée dans la fonction |
+| `passer-commande` | Commande publique de la boutique (prix recalculés côté serveur) | Publique |
+| `ai-assistant` | Assistant IA (Groq) | Session utilisateur |
+
+Déploiement :
+
+```bash
+npx supabase login
+npx supabase link --project-ref <ref-du-projet>
+npx supabase functions deploy <nom-de-la-fonction>
+```
+
+Secrets nécessaires côté Supabase : `GROQ_API_KEY` (assistant IA).
+
+### Migrations SQL (`supabase/migrations`)
+
+Les migrations s'exécutent dans **Dashboard → SQL Editor**. Fonctions importantes :
+
+- `decrement_stock` : déduction atomique du stock (vérifie l'entreprise et le stock disponible)
+- `creer_vente` / `supprimer_vente` : création et suppression d'une vente en une seule transaction
+
+## Rôles
+
+- Plateforme : `super_admin` (accès à l'administration SaaS)
+- Entreprise : `owner`, `admin`, `vendeur`, `comptable`, `lecteur`
+
+Les restrictions affichées dans l'interface (`src/app/guards.jsx`) ne sont qu'un confort :
+la sécurité réelle repose sur les règles RLS de Supabase et sur les contrôles des Edge Functions.

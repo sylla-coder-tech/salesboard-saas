@@ -23,7 +23,7 @@ function getBlockMessage(entreprise) {
     return { title: 'Compte suspendu', message: "L'acces a cet espace a ete suspendu par l'administrateur. Veuillez contacter le support pour regulariser votre situation." };
   }
   if (statut === 'expire') {
-    if (Boolean(entreprise?.date_fin_abonnement)) {
+    if (entreprise?.date_fin_abonnement) {
       return { title: "Periode d'essai terminee", message: "Votre periode d'essai gratuite est arrivee a son terme. Pour continuer a utiliser SalesBoard, veuillez contacter l'administrateur afin d'activer votre abonnement." };
     }
     return { title: 'Abonnement expire', message: "L'abonnement de votre entreprise a expire. Veuillez contacter l'administrateur pour renouveler votre acces." };
