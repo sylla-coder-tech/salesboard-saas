@@ -198,17 +198,7 @@ export async function addVente(payload) {
     imageProduit: null,
   };
 
-  const { data: vente, error: venteError } = await supabase
-    .from('ventes')
-    .insert([venteData])
-    .select()
-    .single();
-
-  if (venteError) throw venteError;
-
   const lignesPayload = lignesCalculees.map((ligne) => ({
-    entreprise_id: profile.entreprise_id,
-    vente_id: vente.id,
     produit_id: ligne.produit_id,
     quantite: ligne.quantite,
     prix_unitaire: ligne.prix_unitaire,
@@ -218,39 +208,15 @@ export async function addVente(payload) {
     benefice_ligne: ligne.benefice_ligne,
   }));
 
-  const { error: lignesError } = await supabase
-    .from('vente_lignes')
-    .insert(lignesPayload);
+  // Une seule fonction SQL enregistre la vente, ses lignes, déduit le stock et
+  // crée les mouvements dans une transaction : si une étape échoue, rien n'est
+  // enregistré (voir supabase/migrations/ventes_transactionnelles.sql).
+  const { data: vente, error: venteError } = await supabase.rpc('creer_vente', {
+    p_vente: venteData,
+    p_lignes: lignesPayload,
+  });
 
-  if (lignesError) throw lignesError;
-
-  for (const ligne of lignesCalculees) {
-    // Déduction atomique du stock via une RPC Supabase.
-    // Contrairement à un update classique (lire stock → calculer → écrire), cette approche
-    // exécute UPDATE produits SET stock = stock - quantite directement en base,
-    // ce qui évite la race condition si deux ventes sont créées simultanément.
-    const { error: updateStockError } = await supabase.rpc('decrement_stock', {
-      p_produit_id: ligne.produit_id,
-      p_entreprise_id: profile.entreprise_id,
-      p_quantite: ligne.quantite,
-    });
-
-    if (updateStockError) throw updateStockError;
-
-    const { error: mouvementError } = await supabase
-      .from('mouvements_stock')
-      .insert([
-        {
-          entreprise_id: profile.entreprise_id,
-          produit_id: ligne.produit_id,
-          type_mouvement: 'sortie',
-          quantite: ligne.quantite,
-          note: `Sortie automatique après vente #${vente.id}`,
-        },
-      ]);
-
-    if (mouvementError) throw mouvementError;
-  }
+  if (venteError) throw venteError;
 
   return vente;
 }
@@ -260,9 +226,32 @@ export async function updateVente(venteId, payload) {
 
   await findOrCreateClientFromSale(profile, payload);
 
+  const { data: venteActuelle, error: venteActuelleError } = await supabase
+    .from('ventes')
+    .select('total_articles, cout_total_vente')
+    .eq('id', venteId)
+    .eq('entreprise_id', profile.entreprise_id)
+    .single();
+
+  if (venteActuelleError) throw venteActuelleError;
+
+  // Les frais de livraison entrent dans le total et le bénéfice : on les
+  // recalcule pour que la vente reste cohérente après modification.
   const fraisLivraison = toNumber(payload.fraisLivraison);
+  const totaux = {};
+
+  // Anciennes ventes sans total_articles : on ne touche pas aux montants.
+  if (venteActuelle.total_articles !== null && venteActuelle.total_articles !== undefined) {
+    const totalArticles = toNumber(venteActuelle.total_articles);
+    const coutTotalVente = toNumber(venteActuelle.cout_total_vente);
+    const beneficeNet = totalArticles - coutTotalVente - fraisLivraison;
+    totaux.total_vente = totalArticles + fraisLivraison;
+    totaux.benefice = beneficeNet;
+    totaux.benefice_net = beneficeNet;
+  }
 
   const venteData = {
+    ...totaux,
     nomClient: normalizeText(payload.nomClient),
     prenomClient: normalizeText(payload.prenomClient) || null,
     telephone: normalizeText(payload.telephone) || null,
@@ -285,83 +274,10 @@ export async function updateVente(venteId, payload) {
 }
 
 export async function deleteVente(venteId) {
-  const profile = await getMyProfile();
+  // Remise en stock, mouvements et suppression en une seule transaction.
+  const { error } = await supabase.rpc('supprimer_vente', { p_vente_id: venteId });
 
-  const { data: vente, error: venteError } = await supabase
-    .from('ventes')
-    .select('*')
-    .eq('id', venteId)
-    .eq('entreprise_id', profile.entreprise_id)
-    .single();
-
-  if (venteError) throw venteError;
-
-  const { data: lignes, error: lignesError } = await supabase
-    .from('vente_lignes')
-    .select('*')
-    .eq('vente_id', venteId)
-    .eq('entreprise_id', profile.entreprise_id);
-
-  if (lignesError) throw lignesError;
-
-  const produitIds = [...new Set((lignes || []).map((ligne) => Number(ligne.produit_id)))];
-
-  if (produitIds.length > 0) {
-    const { data: produits, error: produitsError } = await supabase
-      .from('produits')
-      .select('*')
-      .eq('entreprise_id', profile.entreprise_id)
-      .in('id', produitIds);
-
-    if (produitsError) throw produitsError;
-
-    const produitsMap = new Map((produits || []).map((produit) => [Number(produit.id), produit]));
-
-    for (const ligne of lignes || []) {
-      const produit = produitsMap.get(Number(ligne.produit_id));
-      if (!produit) continue;
-
-      const nouveauStock = toNumber(produit.stock) + toNumber(ligne.quantite);
-
-      const { error: stockError } = await supabase
-        .from('produits')
-        .update({ stock: nouveauStock })
-        .eq('id', ligne.produit_id)
-        .eq('entreprise_id', profile.entreprise_id);
-
-      if (stockError) throw stockError;
-
-      const { error: mouvementError } = await supabase
-        .from('mouvements_stock')
-        .insert([
-          {
-            entreprise_id: profile.entreprise_id,
-            produit_id: ligne.produit_id,
-            type_mouvement: 'entree',
-            quantite: ligne.quantite,
-            note: `Retour automatique après suppression vente #${venteId}`,
-          },
-        ]);
-
-      if (mouvementError) throw mouvementError;
-    }
-  }
-
-  const { error: deleteLignesError } = await supabase
-    .from('vente_lignes')
-    .delete()
-    .eq('vente_id', venteId)
-    .eq('entreprise_id', profile.entreprise_id);
-
-  if (deleteLignesError) throw deleteLignesError;
-
-  const { error: deleteVenteError } = await supabase
-    .from('ventes')
-    .delete()
-    .eq('id', venteId)
-    .eq('entreprise_id', profile.entreprise_id);
-
-  if (deleteVenteError) throw deleteVenteError;
+  if (error) throw error;
 
   return true;
 }
