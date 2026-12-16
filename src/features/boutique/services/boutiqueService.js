@@ -376,10 +376,10 @@ export async function getCommandes(filtreStatut = null) {
 export async function updateStatutCommande(commandeId, statut) {
   const profile = await getMyProfile();
 
-  // Récupère la commande
-  const { data: commande, error: fetchError } = await supabase
+  // Vérifie que la commande existe et appartient à l'entreprise
+  const { error: fetchError } = await supabase
     .from('commandes')
-    .select('*')
+    .select('id')
     .eq('id', commandeId)
     .eq('entreprise_id', profile.entreprise_id)
     .single();

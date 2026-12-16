@@ -14,7 +14,6 @@ import {
   buildWorstSellingProductAnswer,
   buildLowestProfitProductAnswer,
   buildTopProductsAnswer,
-  buildLowStockAnswer,
   buildStockHealthSummary,
   buildCreditAlertsAnswer,
   buildCreditTotalDueAnswer,

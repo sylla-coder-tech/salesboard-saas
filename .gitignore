@@ -22,3 +22,11 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Fichiers locaux de la CLI Supabase (identifiants du projet lié)
+supabase/.temp/
+
+# Variables d environnement
+.env
+.env.*
+!.env.example
