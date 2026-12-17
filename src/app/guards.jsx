@@ -14,7 +14,15 @@ function CenterMessage({ title, message }) {
 
 function isEntrepriseSubscriptionBlocked(entreprise) {
   const statut = String(entreprise?.statut_abonnement || '').toLowerCase();
-  return statut === 'suspendu' || statut === 'expire';
+  if (statut === 'suspendu' || statut === 'expire') return true;
+  // Échéance dépassée, même si l'expiration automatique (toutes les heures) n'est pas encore passée
+  const dateFin = entreprise?.date_fin_abonnement;
+  return (statut === 'essai' || statut === 'actif') && Boolean(dateFin) && new Date(dateFin) < new Date();
+}
+
+function formatDateFr(value) {
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('fr-FR');
 }
 
 function getBlockMessage(entreprise) {
@@ -22,9 +30,12 @@ function getBlockMessage(entreprise) {
   if (statut === 'suspendu') {
     return { title: 'Compte suspendu', message: "L'acces a cet espace a ete suspendu par l'administrateur. Veuillez contacter le support pour regulariser votre situation." };
   }
-  if (statut === 'expire') {
+  if (statut === 'essai') {
+    return { title: "Periode d'essai terminee", message: `Votre periode d'essai gratuite s'est terminee le ${formatDateFr(entreprise.date_fin_abonnement)}. Pour continuer a utiliser SalesBoard, veuillez contacter l'administrateur afin d'activer votre abonnement.` };
+  }
+  if (statut === 'expire' || statut === 'actif') {
     if (entreprise?.date_fin_abonnement) {
-      return { title: "Periode d'essai terminee", message: "Votre periode d'essai gratuite est arrivee a son terme. Pour continuer a utiliser SalesBoard, veuillez contacter l'administrateur afin d'activer votre abonnement." };
+      return { title: 'Acces expire', message: `Votre periode d'essai ou votre abonnement est arrive a echeance le ${formatDateFr(entreprise.date_fin_abonnement)}. Pour continuer a utiliser SalesBoard, veuillez contacter l'administrateur afin d'activer ou de renouveler votre abonnement.` };
     }
     return { title: 'Abonnement expire', message: "L'abonnement de votre entreprise a expire. Veuillez contacter l'administrateur pour renouveler votre acces." };
   }

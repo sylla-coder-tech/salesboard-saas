@@ -7,6 +7,7 @@ import {
   inviteCompanyOwner,
   updateEntreprisePlan,
   updateEntrepriseStatus,
+  updateEntrepriseDateFin,
 } from '../../settings/services/adminSaasService';
 
 const initialForm = {
@@ -66,6 +67,25 @@ function getTrialDaysLeft(entreprise) {
   return Math.max(0, Math.ceil(diff / (1000 * 60 * 60 * 24)));
 }
 
+// Demande une date d'échéance ('AAAA-MM-JJ'). Retourne undefined si annulé,
+// null si laissé vide (abonnement sans limite).
+function demanderEcheance(dateActuelle) {
+  const parDefaut = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+  const base = dateActuelle && new Date(dateActuelle) > new Date() ? new Date(dateActuelle) : parDefaut;
+  const saisie = window.prompt(
+    "Date de fin de l'abonnement (AAAA-MM-JJ).\nLaissez vide pour un abonnement sans limite.",
+    base.toISOString().slice(0, 10)
+  );
+  if (saisie === null) return undefined;
+  const valeur = saisie.trim();
+  if (!valeur) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(valeur) || Number.isNaN(new Date(valeur).getTime())) {
+    window.alert('Date invalide. Utilisez le format AAAA-MM-JJ, par exemple 2027-01-31.');
+    return undefined;
+  }
+  return valeur;
+}
+
 function formatStatutLabel(item) {
   const statut = String(item.statut_abonnement || '').toLowerCase();
   if (statut === 'essai') {
@@ -74,7 +94,12 @@ function formatStatutLabel(item) {
     if (jours === 0) return 'Essai — expire aujourd\'hui';
     return `Essai — ${jours}j restant${jours > 1 ? 's' : ''}`;
   }
-  if (statut === 'actif') return 'Actif';
+  if (statut === 'actif') {
+    if (!item.date_fin_abonnement) return 'Actif — sans échéance';
+    const jours = Math.ceil((new Date(item.date_fin_abonnement) - new Date()) / (1000 * 60 * 60 * 24));
+    if (jours <= 0) return 'Actif — échéance dépassée';
+    return `Actif — ${jours}j restant${jours > 1 ? 's' : ''}`;
+  }
   if (statut === 'expire') return 'Expiré';
   if (statut === 'suspendu') return 'Suspendu';
   return item.statut_abonnement || '-';
@@ -241,12 +266,20 @@ export default function AdminSaasPage() {
     const ok = window.confirm(confirmationText);
     if (!ok) return;
 
+    // Réactivation : on fixe la nouvelle échéance, sinon l'ancienne date
+    // (souvent celle de l'essai, déjà passée) ferait expirer l'abonnement aussitôt.
+    let dateFin;
+    if (nextStatus === 'actif') {
+      dateFin = demanderEcheance(entreprise.date_fin_abonnement);
+      if (dateFin === undefined) return;
+    }
+
     try {
       setChangingStatusId(entreprise.id);
       setError('');
       setSuccessMsg('');
 
-      const result = await updateEntrepriseStatus(entreprise.id, nextStatus);
+      const result = await updateEntrepriseStatus(entreprise.id, nextStatus, dateFin);
 
       setSuccessMsg(
         result?.message ||
@@ -258,6 +291,24 @@ export default function AdminSaasPage() {
       await loadData();
     } catch (err) {
       setError(err.message || 'Erreur lors de la mise à jour du statut.');
+    } finally {
+      setChangingStatusId(null);
+    }
+  }
+
+  async function handleChangeEcheance(entreprise) {
+    const dateFin = demanderEcheance(entreprise.date_fin_abonnement);
+    if (dateFin === undefined) return;
+
+    try {
+      setChangingStatusId(entreprise.id);
+      setError('');
+      setSuccessMsg('');
+      const result = await updateEntrepriseDateFin(entreprise.id, dateFin);
+      setSuccessMsg(result?.message || 'Échéance mise à jour.');
+      await loadData();
+    } catch (err) {
+      setError(err.message || "Erreur lors de la mise à jour de l'échéance.");
     } finally {
       setChangingStatusId(null);
     }
@@ -600,6 +651,18 @@ export default function AdminSaasPage() {
                               ? 'Reactiver'
                               : 'Suspendre'}
                           </button>
+
+                          {(item.statut_abonnement === 'actif' || item.statut_abonnement === 'essai') && (
+                            <button
+                              type="button"
+                              className="table-action-btn edit"
+                              disabled={changingStatusId === item.id}
+                              onClick={() => handleChangeEcheance(item)}
+                              title="Prolonger ou modifier la date de fin de l'abonnement"
+                            >
+                              Échéance
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
