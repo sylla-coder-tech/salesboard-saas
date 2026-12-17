@@ -86,6 +86,12 @@ const menuItems = [
     roles: ['owner', 'admin', 'vendeur'],
     isEnabled: () => true,
   },
+  {
+    label: 'Aide',
+    path: '/aide',
+    roles: ['owner', 'admin', 'vendeur', 'comptable', 'lecteur'],
+    isEnabled: () => true,
+  },
 ];
 
 function hasRole(userRole, allowedRoles = []) {
