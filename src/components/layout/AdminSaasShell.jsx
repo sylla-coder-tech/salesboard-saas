@@ -97,7 +97,7 @@ export default function AdminSaasShell() {
       <div className="main-layout">
         <div className="mobile-topbar">
           <button className="menu-toggle-btn" onClick={toggleMobileMenu} aria-label="Ouvrir le menu">
-            ☰
+            <Menu size={20} />
           </button>
 
           <div className="mobile-brand">

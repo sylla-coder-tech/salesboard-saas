@@ -15,6 +15,7 @@ import {
 } from '../services/boutiqueService';
 import { getProduits } from '../../produits/services/produitsService';
 import { IconStore, IconBox, IconImage } from '../components/BoutiqueIcons';
+import { Check, ExternalLink, Plus } from 'lucide-react';
 
 const APP_URL = window.location.origin;
 
@@ -431,11 +432,11 @@ export default function MaBoutiquePage() {
           </div>
           <div className="boutique-link-actions">
             <button className="secondary-outline-btn" onClick={copierLien} type="button">
-              {lienCopie ? '✓ Copié !' : 'Copier le lien'}
+              {lienCopie ? <><Check size={14} style={{ verticalAlign: '-2px' }} /> Copié !</> : 'Copier le lien'}
             </button>
             {boutique.actif && (
               <a href={lienBoutique} target="_blank" rel="noreferrer" className="secondary-outline-btn">
-                Voir la boutique ↗
+                Voir la boutique <ExternalLink size={14} style={{ verticalAlign: '-2px' }} />
               </a>
             )}
           </div>
@@ -554,7 +555,7 @@ export default function MaBoutiquePage() {
               </button>
               {boutique.actif && (
                 <a href={lienBoutique} target="_blank" rel="noreferrer" className="primary-btn">
-                  Voir la vraie boutique ↗
+                  Voir la vraie boutique <ExternalLink size={14} style={{ verticalAlign: '-2px' }} />
                 </a>
               )}
             </div>
@@ -877,7 +878,7 @@ export default function MaBoutiquePage() {
                           aria-pressed={actif}
                           title={actif ? 'Retirer de la boutique' : 'Publier dans la boutique'}
                         >
-                          {isLoading ? '…' : actif ? 'Publié ✓' : '+ Publier'}
+                          {isLoading ? '…' : actif ? <>Publié <Check size={13} style={{ verticalAlign: '-2px' }} /></> : <><Plus size={13} style={{ verticalAlign: '-2px' }} /> Publier</>}
                         </span>
                       </div>
                       {actif && (
@@ -895,7 +896,7 @@ export default function MaBoutiquePage() {
                               onClick={(e) => { e.stopPropagation(); handleSavePrix(produit); }}
                               disabled={isLoading} type="button"
                             >
-                              {isLoading ? '...' : '✓'}
+                              {isLoading ? '...' : <Check size={16} />}
                             </button>
                           </div>
                           <div className="boutique-prix-field">
@@ -912,7 +913,7 @@ export default function MaBoutiquePage() {
                               onClick={(e) => { e.stopPropagation(); handleSavePrix(produit); }}
                               disabled={isLoading} type="button"
                             >
-                              {isLoading ? '...' : '✓'}
+                              {isLoading ? '...' : <Check size={16} />}
                             </button>
                           </div>
                           {(() => {
@@ -941,7 +942,7 @@ export default function MaBoutiquePage() {
                                 onClick={(e) => { e.stopPropagation(); copierLienProduit(produit); }}
                                 title="Copier le lien direct vers ce produit"
                               >
-                                {lienProduitCopie === produit.id ? '✓ Copié !' : 'Copier le lien'}
+                                {lienProduitCopie === produit.id ? <><Check size={14} style={{ verticalAlign: '-2px' }} /> Copié !</> : 'Copier le lien'}
                               </button>
                             </div>
                           )}

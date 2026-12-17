@@ -10,6 +10,7 @@ import { EVENEMENT_COMMANDE_RECUE } from '../../../hooks/useCommandesNonLues';
 import { usePagination } from '../../../hooks/usePagination';
 import Pagination from '../../../components/Pagination';
 import { IconSearch, IconClipboard, IconRefresh, IconDownload } from '../components/BoutiqueIcons';
+import { Bell, X } from 'lucide-react';
 
 /* ── Formatters ── */
 function formatGNF(value) {
@@ -286,7 +287,7 @@ export default function CommandesPage() {
             {permissionAlertes === 'default' && (
               <button className="secondary-outline-btn commandes-alertes-btn" type="button" onClick={activerAlertes}
                 title="Recevoir une notification à chaque nouvelle commande">
-                🔔 Activer les alertes
+                <Bell size={15} style={{ verticalAlign: '-2px' }} /> Activer les alertes
               </button>
             )}
           <button
@@ -401,7 +402,7 @@ export default function CommandesPage() {
               className="commandes-reset-btn"
               onClick={reinitialiserFiltres}
             >
-              ✕ Effacer
+              <X size={14} style={{ verticalAlign: '-2px' }} /> Effacer
             </button>
           )}
         </div>

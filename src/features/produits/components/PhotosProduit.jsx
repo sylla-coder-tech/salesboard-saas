@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { MAX_PHOTOS_PRODUIT } from '../services/produitsService';
+import { ChevronLeft, ChevronRight, Star, X } from 'lucide-react';
 
 /**
  * Gestion des photos d'un produit dans le formulaire.
@@ -55,12 +56,12 @@ export default function PhotosProduit({ photos, onChange, disabled }) {
             <img src={photo.url || photo.apercu} alt={`Photo ${index + 1}`} />
             {index === 0 && <span className="photos-produit-badge">Principale</span>}
             <div className="photos-produit-actions">
-              <button type="button" onClick={() => deplacer(index, -1)} disabled={disabled || index === 0} title="Déplacer à gauche">‹</button>
+              <button type="button" onClick={() => deplacer(index, -1)} disabled={disabled || index === 0} title="Déplacer à gauche"><ChevronLeft size={16} /></button>
               {index !== 0 && (
-                <button type="button" onClick={() => principale(index)} disabled={disabled} title="Définir comme photo principale">★</button>
+                <button type="button" onClick={() => principale(index)} disabled={disabled} title="Définir comme photo principale"><Star size={15} /></button>
               )}
-              <button type="button" onClick={() => deplacer(index, 1)} disabled={disabled || index === photos.length - 1} title="Déplacer à droite">›</button>
-              <button type="button" className="retirer" onClick={() => retirer(index)} disabled={disabled} title="Retirer la photo">✕</button>
+              <button type="button" onClick={() => deplacer(index, 1)} disabled={disabled || index === photos.length - 1} title="Déplacer à droite"><ChevronRight size={16} /></button>
+              <button type="button" className="retirer" onClick={() => retirer(index)} disabled={disabled} title="Retirer la photo"><X size={15} /></button>
             </div>
           </div>
         ))}
@@ -77,8 +78,8 @@ export default function PhotosProduit({ photos, onChange, disabled }) {
       <input ref={inputRef} type="file" accept="image/*" multiple hidden onChange={ajouter} />
 
       <p className="photos-produit-aide">
-        Jusqu'à {MAX_PHOTOS_PRODUIT} photos. La première est la photo principale (★ pour en choisir une autre,
-        ‹ › pour changer l'ordre). Les photos sont automatiquement allégées avant l'envoi.
+        Jusqu'à {MAX_PHOTOS_PRODUIT} photos. La première est la photo principale (<Star size={12} style={{ verticalAlign: '-1px' }} /> pour en choisir une autre,
+        <ChevronLeft size={12} style={{ verticalAlign: '-1px' }} /><ChevronRight size={12} style={{ verticalAlign: '-1px' }} /> pour changer l'ordre). Les photos sont automatiquement allégées avant l'envoi.
       </p>
     </div>
   );

@@ -1,7 +1,7 @@
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { PageLoader } from '../PageLoader';
 import { Suspense, useEffect, useMemo, useState } from 'react';
-import { Menu } from 'lucide-react';
+import { Menu, X } from 'lucide-react';
 import { signOutUser } from '../../features/auth/services/authService';
 import { useAuthContextData } from '../../features/auth/services/useAuthContext';
 import PWAInstallPrompt from '../PWAInstallPrompt';
@@ -98,6 +98,15 @@ export default function AppShell() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const { loading, profile, entreprise } = useAuthContextData();
+
+  // Barre du haut fixe : elle devient compacte dès qu'on fait défiler la page
+  const [pageDefilee, setPageDefilee] = useState(false);
+  useEffect(() => {
+    const auDefilement = () => setPageDefilee(window.scrollY > 24);
+    auDefilement();
+    window.addEventListener('scroll', auDefilement, { passive: true });
+    return () => window.removeEventListener('scroll', auDefilement);
+  }, []);
 
   const visibleMenuItems = useMemo(() => {
     const role = String(profile?.role || '').toLowerCase();
@@ -217,7 +226,7 @@ export default function AppShell() {
             aria-label="Ouvrir le menu"
             type="button"
           >
-            ☰
+            <Menu size={20} />
             {commandesNonLues > 0 && <span className="menu-toggle-badge">{badgeCommandes}</span>}
           </button>
 
@@ -238,7 +247,7 @@ export default function AppShell() {
           </button>
         </div>
 
-        <header className="topbar">
+        <header className={`topbar${pageDefilee ? ' topbar-compacte' : ''}`}>
           <div className="topbar-brand-wrap">
             <div className="topbar-brand-logo">
               {entreprise?.logo_url ? (
@@ -289,7 +298,7 @@ export default function AppShell() {
               Voir
             </Link>
           )}
-          <button type="button" onClick={effacerDerniereCommande} aria-label="Fermer">✕</button>
+          <button type="button" onClick={effacerDerniereCommande} aria-label="Fermer"><X size={16} /></button>
         </div>
       )}
     </div>
