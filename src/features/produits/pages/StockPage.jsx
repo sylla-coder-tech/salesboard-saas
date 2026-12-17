@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useOutletContext } from 'react-router-dom';
 import { getProduits } from '../services/produitsService';
 import { addMouvementStock, getMouvementsStock } from '../services/stockService';
 
@@ -36,6 +37,9 @@ function formatTypeMouvement(type) {
 }
 
 export default function StockPage() {
+  // Le lecteur consulte le stock sans pouvoir le modifier
+  const { profile } = useOutletContext() || {};
+  const lectureSeule = String(profile?.role || '').toLowerCase() === 'lecteur';
   const [produits, setProduits] = useState([]);
   const [mouvements, setMouvements] = useState([]);
   const [form, setForm] = useState(initialForm);
@@ -140,6 +144,7 @@ export default function StockPage() {
 
   return (
     <>
+      {!lectureSeule && (
       <section className="page-card">
         <div className="section-head">
           <div>
@@ -262,6 +267,7 @@ export default function StockPage() {
           </div>
         </form>
       </section>
+      )}
 
       <section className="page-card">
         <div className="section-head">

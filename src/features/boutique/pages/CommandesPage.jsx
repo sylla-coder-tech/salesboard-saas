@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useOutletContext } from 'react-router-dom';
 import {
   getCommandes,
   updateStatutCommande,
@@ -78,6 +79,10 @@ function exportCSV(commandes) {
    COMPOSANT PRINCIPAL
 ════════════════════════════════════════ */
 export default function CommandesPage() {
+  // Rôle de l'utilisateur : certaines actions sont réservées au propriétaire et aux admins
+  const { profile } = useOutletContext() || {};
+  const role = String(profile?.role || '').toLowerCase();
+  const estResponsable = role === 'owner' || role === 'admin' || profile?.role_plateforme === 'super_admin';
   /* ── State data ── */
   const [commandes, setCommandes]         = useState([]);
   const [loading, setLoading]             = useState(true);
@@ -497,7 +502,7 @@ export default function CommandesPage() {
                                 Annuler
                               </button>
                             )}
-                            {cmd.statut === 'annulee' && (
+                            {cmd.statut === 'annulee' && estResponsable && (
                               <button
                                 className="table-action-btn delete"
                                 onClick={() => handleDelete(cmd.id)}
@@ -578,7 +583,7 @@ export default function CommandesPage() {
                           Annuler
                         </button>
                       )}
-                      {cmd.statut === 'annulee' && (
+                      {cmd.statut === 'annulee' && estResponsable && (
                         <button
                           className="table-action-btn delete"
                           onClick={() => handleDelete(cmd.id)}

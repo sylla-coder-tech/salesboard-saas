@@ -90,7 +90,7 @@ export const router = createBrowserRouter([
       {
         path: 'produits',
         element: (
-          <RoleRoute allowedRoles={['owner', 'admin', 'vendeur']}>
+          <RoleRoute allowedRoles={['owner', 'admin', 'vendeur', 'lecteur']}>
             <ProduitsPage />
           </RoleRoute>
         ),
@@ -98,7 +98,7 @@ export const router = createBrowserRouter([
       {
         path: 'stock',
         element: (
-          <RoleRoute allowedRoles={['owner', 'admin', 'vendeur']}>
+          <RoleRoute allowedRoles={['owner', 'admin', 'vendeur', 'lecteur']}>
             <StockPage />
           </RoleRoute>
         ),
@@ -163,7 +163,7 @@ export const router = createBrowserRouter([
             title="Rapports avancés indisponibles"
             message="Votre plan actuel ne permet pas d’accéder aux rapports avancés."
           >
-            <RoleRoute allowedRoles={['owner', 'admin', 'comptable']}>
+            <RoleRoute allowedRoles={['owner', 'admin', 'comptable', 'lecteur']}>
               <RapportsPage />
             </RoleRoute>
           </FeatureRoute>
