@@ -5,6 +5,7 @@ import { Menu } from 'lucide-react';
 import { signOutUser } from '../../features/auth/services/authService';
 import { useAuthContextData } from '../../features/auth/services/useAuthContext';
 import PWAInstallPrompt from '../PWAInstallPrompt';
+import { useCommandesNonLues } from '../../hooks/useCommandesNonLues';
 
 const menuItems = [
   {
@@ -108,6 +109,18 @@ export default function AppShell() {
     });
   }, [profile?.role, entreprise]);
 
+  // Commandes non lues (badge comme les messages non lus sur WhatsApp)
+  const voitCommandes = visibleMenuItems.some((item) => item.path === '/commandes');
+  const { nombre: commandesNonLues, derniereCommande, effacerDerniereCommande } =
+    useCommandesNonLues(entreprise?.id, voitCommandes);
+  const badgeCommandes = commandesNonLues > 99 ? '99+' : String(commandesNonLues);
+
+  useEffect(() => {
+    if (!derniereCommande) return undefined;
+    const minuterie = setTimeout(effacerDerniereCommande, 8000);
+    return () => clearTimeout(minuterie);
+  }, [derniereCommande]); // eslint-disable-line react-hooks/exhaustive-deps
+
   async function handleLogout() {
     try {
       await signOutUser();
@@ -180,6 +193,11 @@ export default function AppShell() {
               className={location.pathname === item.path ? 'nav-link active notranslate' : 'nav-link notranslate '}
             >
               {item.label}
+              {item.path === '/commandes' && commandesNonLues > 0 && (
+                <span className="nav-badge" aria-label={`${commandesNonLues} commande(s) non lue(s)`}>
+                  {badgeCommandes}
+                </span>
+              )}
             </Link>
           ))}
         </nav>
@@ -200,6 +218,7 @@ export default function AppShell() {
             type="button"
           >
             ☰
+            {commandesNonLues > 0 && <span className="menu-toggle-badge">{badgeCommandes}</span>}
           </button>
 
           <div className="mobile-brand mobile-brand-with-logo">
@@ -255,6 +274,24 @@ export default function AppShell() {
 
       {/* Bannière d'installation PWA (Android + iOS) */}
       <PWAInstallPrompt />
+
+      {derniereCommande && (
+        <div className="toast-commande" role="status">
+          <div>
+            <strong>Nouvelle commande</strong>
+            <span>
+              {derniereCommande.client_nom || 'Un client'} —{' '}
+              {new Intl.NumberFormat('fr-FR').format(Number(derniereCommande.total || 0))} GNF
+            </span>
+          </div>
+          {location.pathname !== '/commandes' && (
+            <Link to="/commandes" onClick={effacerDerniereCommande} className="toast-commande-voir">
+              Voir
+            </Link>
+          )}
+          <button type="button" onClick={effacerDerniereCommande} aria-label="Fermer">✕</button>
+        </div>
+      )}
     </div>
   );
 }

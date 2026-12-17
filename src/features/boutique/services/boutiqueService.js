@@ -336,6 +336,55 @@ export async function getCommandes(filtreStatut = null) {
   return data || [];
 }
 
+// ─── COMMANDES NON LUES (notifications) ──────────────────────────────────
+
+/** Événement envoyé dans l'application quand des commandes sont marquées lues */
+export const EVENEMENT_COMMANDES_LUES = 'salesboard:commandes-lues';
+
+function signalerCommandesLues() {
+  window.dispatchEvent(new Event(EVENEMENT_COMMANDES_LUES));
+}
+
+/** Nombre de commandes non lues de l'entreprise */
+export async function compterCommandesNonLues(entrepriseId) {
+  if (!entrepriseId) return 0;
+  const { count, error } = await supabase
+    .from('commandes')
+    .select('id', { count: 'exact', head: true })
+    .eq('entreprise_id', entrepriseId)
+    .eq('lue', false);
+
+  if (error) throw error;
+  return count || 0;
+}
+
+/** Marque une commande comme lue (ouverte par un membre de l'entreprise) */
+export async function marquerCommandeLue(commandeId) {
+  const profile = await getMyProfile();
+  const { error } = await supabase
+    .from('commandes')
+    .update({ lue: true })
+    .eq('id', commandeId)
+    .eq('entreprise_id', profile.entreprise_id)
+    .eq('lue', false);
+
+  if (error) throw error;
+  signalerCommandesLues();
+}
+
+/** Marque toutes les commandes de l'entreprise comme lues */
+export async function marquerToutesCommandesLues() {
+  const profile = await getMyProfile();
+  const { error } = await supabase
+    .from('commandes')
+    .update({ lue: true })
+    .eq('entreprise_id', profile.entreprise_id)
+    .eq('lue', false);
+
+  if (error) throw error;
+  signalerCommandesLues();
+}
+
 /**
  * Met à jour le statut d'une commande.
  * La boutique est un module indépendant : aucune action automatique
@@ -357,13 +406,14 @@ export async function updateStatutCommande(commandeId, statut) {
   // Met à jour le statut de la commande uniquement
   const { data, error } = await supabase
     .from('commandes')
-    .update({ statut, updated_at: new Date().toISOString() })
+    .update({ statut, lue: true, updated_at: new Date().toISOString() })
     .eq('id', commandeId)
     .eq('entreprise_id', profile.entreprise_id)
     .select()
     .single();
 
   if (error) throw error;
+  signalerCommandesLues();
   return data;
 }
 
