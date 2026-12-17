@@ -15,10 +15,29 @@ import {
 } from '../components/BoutiqueIcons';
 import { useBoutiqueOGMeta } from '../../../hooks/useBoutiqueOGMeta';
 import FicheProduit from '../components/FicheProduit';
+import { remisePourcent } from '../utils/promo';
 
 function formatGNF(value) {
   return new Intl.NumberFormat('fr-FR').format(Number(value || 0)) + ' GNF';
 }
+
+/* Panier gardé sur l'appareil du client (même après fermeture de la page) */
+function lirePanierSauvegarde(slug) {
+  try {
+    const brut = JSON.parse(localStorage.getItem(`salesboard-panier-${slug}`) || '{}');
+    return brut && typeof brut === 'object' ? brut : {};
+  } catch {
+    return {};
+  }
+}
+
+const TRIS = {
+  pertinence: { label: 'Pertinence' },
+  'prix-asc': { label: 'Prix croissant', comparer: (a, b) => a.prixUnitaire - b.prixUnitaire },
+  'prix-desc': { label: 'Prix décroissant', comparer: (a, b) => b.prixUnitaire - a.prixUnitaire },
+  promos: { label: 'Promotions', comparer: (a, b) => remisePourcent(b) - remisePourcent(a) },
+  nom: { label: 'Nom (A → Z)', comparer: (a, b) => (a.nom || '').localeCompare(b.nom || '', 'fr') },
+};
 
 export default function BoutiquePage() {
   const { slug } = useParams();
@@ -32,7 +51,11 @@ export default function BoutiquePage() {
   const [erreur, setErreur] = useState(null);
 
   /* ── Panier { [produitId]: quantite } ── */
-  const [panier, setPanier] = useState({});
+  const [panier, setPanier] = useState(() => lirePanierSauvegarde(slug));
+
+  /* ── Filtres ── */
+  const [categorie, setCategorie] = useState('');
+  const [tri, setTri] = useState('pertinence');
 
   /* ── Recherche ── */
   const [search, setSearch] = useState('');
@@ -73,16 +96,57 @@ export default function BoutiquePage() {
     load();
   }, [slug]);
 
-  /* ── Produits filtrés par recherche ── */
+  /* ── Panier sauvegardé : on le garde sur l'appareil du client ── */
+  useEffect(() => {
+    try {
+      const cle = `salesboard-panier-${slug}`;
+      if (Object.keys(panier).length) localStorage.setItem(cle, JSON.stringify(panier));
+      else localStorage.removeItem(cle);
+    } catch {
+      /* stockage indisponible (navigation privée…) : pas grave */
+    }
+  }, [panier, slug]);
+
+  /* Au chargement : on retire du panier sauvegardé les produits qui ne sont
+     plus en vente et on ramène les quantités au stock disponible */
+  useEffect(() => {
+    if (!produits.length) return;
+    setPanier((prev) => {
+      const propre = {};
+      Object.entries(prev).forEach(([id, qte]) => {
+        const produit = produits.find((p) => String(p.id) === String(id));
+        const max = Number(produit?.stock || 0);
+        const quantite = Math.min(Number(qte) || 0, max);
+        if (produit && quantite > 0) propre[produit.id] = quantite;
+      });
+      return propre;
+    });
+  }, [produits]);
+
+  /* ── Catégories présentes dans la boutique ── */
+  const categories = useMemo(
+    () => [...new Set(produits.map((p) => p.categorie).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr')),
+    [produits]
+  );
+  const nbPromos = useMemo(() => produits.filter((p) => remisePourcent(p) > 0).length, [produits]);
+
+  /* ── Produits filtrés (recherche + catégorie) et triés ── */
   const produitsFiltres = useMemo(() => {
-    if (!search.trim()) return produits;
-    const q = search.toLowerCase();
-    return produits.filter(
-      (p) =>
+    const q = search.trim().toLowerCase();
+    const liste = produits.filter((p) => {
+      if (categorie === '__promos__' && !remisePourcent(p)) return false;
+      if (categorie && categorie !== '__promos__' && p.categorie !== categorie) return false;
+      if (!q) return true;
+      return (
         p.nom.toLowerCase().includes(q) ||
-        (p.reference || '').toLowerCase().includes(q)
-    );
-  }, [produits, search]);
+        (p.reference || '').toLowerCase().includes(q) ||
+        (p.categorie || '').toLowerCase().includes(q) ||
+        (p.description || '').toLowerCase().includes(q)
+      );
+    });
+    const comparer = TRIS[tri]?.comparer;
+    return comparer ? [...liste].sort(comparer) : liste;
+  }, [produits, search, categorie, tri]);
 
   /* ── Toutes les lignes produits (stock = 0 inclus pour affichage rupture) ── */
   const couleur = boutique?.couleur_principale || '#3b82f6';
@@ -174,18 +238,46 @@ export default function BoutiquePage() {
       setForm({ client_nom: '', client_telephone: '', client_adresse: '', notes: '' });
 
       /* Stocker la confirmation pour l'afficher en toast sur la boutique */
-      setCommandeConfirmee({ numero, nbArticles: lignesPanier.length });
+      setCommandeConfirmee({
+        numero,
+        nbArticles: lignesPanier.length,
+        lignes: commande?.lignes || lignesPanier,
+        total: commande?.total ?? totalCommande,
+        client_nom: form.client_nom,
+        client_telephone: form.client_telephone,
+        client_adresse: form.client_adresse,
+      });
 
       /* Nettoyer l'URL (retirer ?produit=) sans recharger la page */
       navigate(`/boutique/${slug}`, { replace: true });
 
-      /* Masquer le toast après 8 secondes */
-      setTimeout(() => setCommandeConfirmee(null), 8000);
+      /* Masquer le toast (plus longtemps si l'envoi WhatsApp est proposé) */
+      setTimeout(() => setCommandeConfirmee(null), boutique?.telephone_whatsapp ? 30000 : 8000);
     } catch {
       alert('Erreur lors de la commande. Veuillez réessayer.');
     } finally {
       setSubmitting(false);
     }
+  }
+
+  /* ── Envoyer le récapitulatif de la commande au vendeur sur WhatsApp ── */
+  function envoyerCommandeWhatsApp() {
+    const numeroVendeur = boutique?.telephone_whatsapp?.replace(/\D/g, '');
+    if (!numeroVendeur || !commandeConfirmee) return;
+    const c = commandeConfirmee;
+    const lignes = (c.lignes || [])
+      .map((l) => `• ${l.quantite} × ${l.nom}${l.reference ? ` (${l.reference})` : ''} — ${formatGNF(l.sous_total ?? l.quantite * l.prix_unitaire)}`)
+      .join('\n');
+    const suivi = c.numero ? `\nSuivi : ${window.location.origin}/suivi/${c.numero}` : '';
+    const msg = [
+      `Bonjour ${boutique?.nom_boutique || ''}, je viens de passer une commande${c.numero ? ` (${c.numero})` : ''} :`,
+      lignes,
+      `Total : ${formatGNF(c.total)}`,
+      `Nom : ${c.client_nom}`,
+      `Téléphone : ${c.client_telephone}`,
+      c.client_adresse ? `Adresse : ${c.client_adresse}` : null,
+    ].filter(Boolean).join('\n') + suivi;
+    window.open(`https://wa.me/${numeroVendeur}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
   }
 
   /* ── WhatsApp contact boutique ── */
@@ -269,6 +361,16 @@ export default function BoutiquePage() {
             </p>
           </div>
           <div className="boutique-toast-actions">
+            {boutique?.telephone_whatsapp && (
+              <button
+                type="button"
+                className="boutique-toast-whatsapp"
+                onClick={envoyerCommandeWhatsApp}
+                title="Envoyer le détail de votre commande au vendeur sur WhatsApp"
+              >
+                <IconWhatsApp size={15} /> Envoyer sur WhatsApp
+              </button>
+            )}
             {commandeConfirmee.numero && (
               <a
                 href={`/suivi/${commandeConfirmee.numero}`}
@@ -371,10 +473,38 @@ export default function BoutiquePage() {
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
+        <select
+          className="boutique-tri"
+          value={tri}
+          onChange={(e) => setTri(e.target.value)}
+          aria-label="Trier les produits"
+        >
+          {Object.entries(TRIS).map(([valeur, { label }]) => (
+            <option key={valeur} value={valeur}>{label}</option>
+          ))}
+        </select>
         <span className="boutique-search-count">
           {produitsFiltres.length} produit{produitsFiltres.length !== 1 ? 's' : ''}
         </span>
       </div>
+
+      {(categories.length > 0 || nbPromos > 0) && (
+        <div className="boutique-categories" role="tablist" aria-label="Catégories">
+          {[['', 'Tout'], ...(nbPromos > 0 ? [['__promos__', `Promos (${nbPromos})`]] : []), ...categories.map((c) => [c, c])].map(([valeur, label]) => (
+            <button
+              key={valeur || 'tout'}
+              type="button"
+              role="tab"
+              aria-selected={categorie === valeur}
+              className={`boutique-categorie${categorie === valeur ? ' active' : ''}`}
+              style={categorie === valeur ? { background: couleur, borderColor: couleur } : undefined}
+              onClick={() => setCategorie(valeur)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* ════════════════════════════════
           GRILLE PRODUITS
@@ -442,6 +572,11 @@ export default function BoutiquePage() {
                       </div>
                     )}
 
+                    {/* Badge promotion */}
+                    {remisePourcent(produit) > 0 && (
+                      <span className="boutique-badge-promo">−{remisePourcent(produit)} %</span>
+                    )}
+
                     {/* Badge rupture */}
                     {enRupture && (
                       <span className="boutique-badge-rupture">Rupture de stock</span>
@@ -474,6 +609,9 @@ export default function BoutiquePage() {
                     <p className="boutique-card-ref">Réf : {produit.reference}</p>
                     <p className="boutique-card-prix" style={{ color: couleur }}>
                       {formatGNF(produit.prixUnitaire)}
+                      {remisePourcent(produit) > 0 && (
+                        <s className="boutique-card-prix-barre">{formatGNF(produit.prix_barre)}</s>
+                      )}
                     </p>
                     <p className="boutique-card-stock-info">
                       <span

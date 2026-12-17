@@ -73,6 +73,7 @@ export default function MaBoutiquePage() {
   const [tousLesProduits, setTousLesProduits] = useState([]);
   const [produitsActifs, setProduitsActifs]   = useState([]);
   const [prixVente, setPrixVente]             = useState({});
+  const [prixBarre, setPrixBarre]             = useState({}); // prix "avant promo" (barré)
   const [produitLoading, setProduitLoading]   = useState(null);
   const [lienCopie, setLienCopie]             = useState(false);
   const [lienProduitCopie, setLienProduitCopie] = useState(null); // id du produit copié
@@ -119,6 +120,9 @@ export default function MaBoutiquePage() {
         const prix = {};
         actifs.forEach((p) => { if (p.prix_vente) prix[p.id] = p.prix_vente; });
         setPrixVente(prix);
+        const barres = {};
+        actifs.forEach((p) => { if (p.prix_barre) barres[p.id] = p.prix_barre; });
+        setPrixBarre(barres);
       }
     } catch {
       setErreur('Erreur lors du chargement.');
@@ -256,6 +260,7 @@ export default function MaBoutiquePage() {
         await removeProduitBoutique(boutique.id, produit.id);
         setProduitsActifs((prev) => prev.filter((id) => id !== produit.id));
         setPrixVente((prev) => { const n = { ...prev }; delete n[produit.id]; return n; });
+        setPrixBarre((prev) => { const n = { ...prev }; delete n[produit.id]; return n; });
       } else {
         await addProduitBoutique(boutique.id, produit.id, boutique.entreprise_id, prixVente[produit.id] || null);
         setProduitsActifs((prev) => [...prev, produit.id]);
@@ -271,7 +276,13 @@ export default function MaBoutiquePage() {
     if (!boutique || !produitsActifs.includes(produit.id)) return;
     try {
       setProduitLoading(produit.id);
-      await updatePrixVenteBoutique(boutique.id, produit.id, prixVente[produit.id] || null);
+      const prixAffiche = Number(prixVente[produit.id] || produit.prixUnitaire);
+      const barre = prixBarre[produit.id] ? Number(prixBarre[produit.id]) : null;
+      if (barre && barre <= prixAffiche) {
+        flash(`Le prix avant promo doit être plus élevé que le prix affiché (${new Intl.NumberFormat('fr-FR').format(prixAffiche)} GNF).`, true);
+        return;
+      }
+      await updatePrixVenteBoutique(boutique.id, produit.id, prixVente[produit.id] || null, barre);
       flash(`Prix de "${produit.nom}" mis à jour.`);
     } catch (e) {
       flash(e.message || 'Erreur.', true);
@@ -878,11 +889,37 @@ export default function MaBoutiquePage() {
                               {isLoading ? '...' : '✓'}
                             </button>
                           </div>
-                          {prixPublic && Number(prixPublic) !== produit.prixUnitaire && (
-                            <p className="boutique-prix-public-label">
-                              Affiché : {new Intl.NumberFormat('fr-FR').format(prixPublic)} GNF
-                            </p>
-                          )}
+                          <div className="boutique-prix-field">
+                            <input
+                              type="number" min="0"
+                              placeholder="Prix avant promo, affiché barré (optionnel)"
+                              value={prixBarre[produit.id] || ''}
+                              onChange={(e) => setPrixBarre((prev) => ({ ...prev, [produit.id]: e.target.value }))}
+                              onClick={(e) => e.stopPropagation()}
+                              title="Laissez vide s'il n'y a pas de promotion"
+                            />
+                            <button
+                              className="boutique-prix-save-btn"
+                              onClick={(e) => { e.stopPropagation(); handleSavePrix(produit); }}
+                              disabled={isLoading} type="button"
+                            >
+                              {isLoading ? '...' : '✓'}
+                            </button>
+                          </div>
+                          {(() => {
+                            const affiche = Number(prixPublic || produit.prixUnitaire);
+                            const barre = Number(prixBarre[produit.id] || 0);
+                            const promo = barre > affiche ? Math.round((1 - affiche / barre) * 100) : 0;
+                            if (!promo && !(prixPublic && Number(prixPublic) !== produit.prixUnitaire)) return null;
+                            return (
+                              <p className="boutique-prix-public-label">
+                                Affiché :{' '}
+                                {promo > 0 && <s>{new Intl.NumberFormat('fr-FR').format(barre)}</s>}{' '}
+                                {new Intl.NumberFormat('fr-FR').format(affiche)} GNF
+                                {promo > 0 && <strong> −{promo} %</strong>}
+                              </p>
+                            );
+                          })()}
                           {/* Lien direct vers ce produit (pour boost Facebook/WhatsApp) */}
                           {produit.reference && (
                             <div className="boutique-produit-lien-row">

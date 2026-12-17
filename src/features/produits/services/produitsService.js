@@ -88,6 +88,8 @@ export async function addProduit(payload) {
     nom: payload.nom,
     prixUnitaire: Number(payload.prixUnitaire || 0),
     stock: Number(payload.stock || 0),
+    description: String(payload.description || '').trim() || null,
+    categorie: String(payload.categorie || '').trim() || null,
     ...photos,
   };
 
@@ -111,6 +113,8 @@ export async function updateProduit(produitId, payload) {
     nom: payload.nom,
     prixUnitaire: Number(payload.prixUnitaire || 0),
     stock: Number(payload.stock || 0),
+    description: String(payload.description || '').trim() || null,
+    categorie: String(payload.categorie || '').trim() || null,
     ...photos,
   };
 

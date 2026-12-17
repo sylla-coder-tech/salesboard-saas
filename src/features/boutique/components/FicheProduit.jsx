@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { IconBox, IconDownload, IconWhatsApp } from './BoutiqueIcons';
+import { remisePourcent } from '../utils/promo';
 
 function formatGNF(value) {
   return new Intl.NumberFormat('fr-FR').format(Number(value || 0)) + ' GNF';
@@ -306,7 +307,23 @@ export default function FicheProduit({
             <h2 className="fiche-nom">{produit.nom}</h2>
             {produit.reference && <p className="fiche-ref">Réf : {produit.reference}</p>}
 
-            <p className="fiche-prix" style={{ color: couleur }}>{formatGNF(produit.prixUnitaire)}</p>
+            <div className="fiche-prix-ligne">
+              <p className="fiche-prix" style={{ color: couleur }}>{formatGNF(produit.prixUnitaire)}</p>
+              {remisePourcent(produit) > 0 && (
+                <>
+                  <s className="fiche-prix-barre">{formatGNF(produit.prix_barre)}</s>
+                  <span className="fiche-remise">−{remisePourcent(produit)} %</span>
+                </>
+              )}
+            </div>
+            {remisePourcent(produit) > 0 && (
+              <p className="fiche-economie">Vous économisez {formatGNF(produit.prix_barre - produit.prixUnitaire)}</p>
+            )}
+            {produit.categorie && <p className="fiche-categorie">{produit.categorie}</p>}
+
+            {produit.description && (
+              <div className="fiche-description">{produit.description}</div>
+            )}
 
             <div className="fiche-stock">
               {enStock ? (
@@ -380,7 +397,10 @@ export default function FicheProduit({
                       : <IconBox size={28} />}
                   </div>
                   <span className="fiche-suggestion-nom">{p.nom}</span>
-                  <span className="fiche-suggestion-prix" style={{ color: couleur }}>{formatGNF(p.prixUnitaire)}</span>
+                  <span className="fiche-suggestion-prix" style={{ color: couleur }}>
+                    {formatGNF(p.prixUnitaire)}
+                    {remisePourcent(p) > 0 && <s className="fiche-suggestion-barre">{formatGNF(p.prix_barre)}</s>}
+                  </span>
                 </button>
               ))}
             </div>

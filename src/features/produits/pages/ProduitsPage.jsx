@@ -25,6 +25,8 @@ const initialForm = {
   nom: '',
   prixUnitaire: '',
   stock: '',
+  description: '',
+  categorie: '',
   photos: [],
 };
 
@@ -64,6 +66,12 @@ export default function ProduitsPage() {
 
   // Pagination
   const pagination = usePagination(filteredProduits, 15);
+
+  // Catégories déjà utilisées (suggestions dans le formulaire)
+  const categoriesExistantes = useMemo(
+    () => [...new Set(produits.map((p) => (p.categorie || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr')),
+    [produits]
+  );
 
   async function loadProduits() {
     try {
@@ -105,6 +113,8 @@ export default function ProduitsPage() {
       nom: produit.nom || '',
       prixUnitaire: produit.prixUnitaire ?? '',
       stock: produit.stock ?? '',
+      description: produit.description || '',
+      categorie: produit.categorie || '',
       photos: photosDuProduit(produit),
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -239,6 +249,35 @@ export default function ProduitsPage() {
                   min="0"
                   required
                 />
+              </div>
+
+              <div className="form-group">
+                <label>Catégorie (optionnel)</label>
+                <input
+                  type="text"
+                  name="categorie"
+                  placeholder="Ex: Montres homme"
+                  value={form.categorie}
+                  onChange={handleChange}
+                  list="categories-produits"
+                  maxLength={60}
+                />
+                <datalist id="categories-produits">
+                  {categoriesExistantes.map((c) => <option key={c} value={c} />)}
+                </datalist>
+              </div>
+
+              <div className="form-group produits-description-field">
+                <label>Description pour la boutique (optionnel)</label>
+                <textarea
+                  name="description"
+                  placeholder="Ex: Bracelet en acier inoxydable, étanche 30 m, garantie 6 mois…"
+                  value={form.description}
+                  onChange={handleChange}
+                  rows={4}
+                  maxLength={2000}
+                />
+                <small className="produits-champ-aide">{form.description.length} / 2000 caractères</small>
               </div>
             </div>
           </div>
