@@ -9,6 +9,7 @@ import {
   getProduits,
   updateProduit,
 } from '../services/produitsService';
+import PhotosProduit from '../components/PhotosProduit';
 
 function formatGNF(value) {
   return new Intl.NumberFormat('fr-FR').format(Number(value || 0)) + ' GNF';
@@ -24,9 +25,13 @@ const initialForm = {
   nom: '',
   prixUnitaire: '',
   stock: '',
-  imageFile: null,
-  currentImageUrl: '',
+  photos: [],
 };
+
+// Photos existantes d'un produit, dans l'ordre (principale en premier)
+function photosDuProduit(produit) {
+  return [produit.image_url, ...(produit.images || [])].filter(Boolean).map((url) => ({ url }));
+}
 
 export default function ProduitsPage() {
   const { profile } = useOutletContext();
@@ -39,7 +44,6 @@ export default function ProduitsPage() {
   const [form, setForm] = useState(initialForm);
   const [submitting, setSubmitting] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
-  const [imagePreview, setImagePreview] = useState('');
   const [editingId, setEditingId] = useState(null);
   const [search, setSearch] = useState('');
 
@@ -80,29 +84,11 @@ export default function ProduitsPage() {
 
   function resetForm() {
     setForm(initialForm);
-    setImagePreview('');
     setEditingId(null);
   }
 
   function handleChange(e) {
-    const { name, value, files } = e.target;
-
-    if (name === 'imageFile') {
-      const file = files?.[0] || null;
-
-      setForm((prev) => ({
-        ...prev,
-        imageFile: file,
-      }));
-
-      if (file) {
-        setImagePreview(URL.createObjectURL(file));
-      } else {
-        setImagePreview(form.currentImageUrl || '');
-      }
-
-      return;
-    }
+    const { name, value } = e.target;
 
     setForm((prev) => ({
       ...prev,
@@ -119,10 +105,8 @@ export default function ProduitsPage() {
       nom: produit.nom || '',
       prixUnitaire: produit.prixUnitaire ?? '',
       stock: produit.stock ?? '',
-      imageFile: null,
-      currentImageUrl: produit.image_url || '',
+      photos: photosDuProduit(produit),
     });
-    setImagePreview(produit.image_url || '');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -260,30 +244,13 @@ export default function ProduitsPage() {
           </div>
 
           <div className="produits-form-block produits-form-block-full">
-            <div className="produits-block-title">Image produit</div>
+            <div className="produits-block-title">Photos du produit</div>
 
-            <div className="produits-form-inner-grid produits-image-grid">
-              <div className="form-group product-image-field">
-                <label>Image du produit (optionnel)</label>
-                <input
-                  type="file"
-                  name="imageFile"
-                  accept="image/*"
-                  onChange={handleChange}
-                />
-              </div>
-
-              <div className="form-group product-image-preview-wrap">
-                <label>Aperçu</label>
-                <div className="product-image-preview">
-                  {imagePreview ? (
-                    <img src={imagePreview} alt="Aperçu produit" />
-                  ) : (
-                    <span>Aucune image sélectionnée</span>
-                  )}
-                </div>
-              </div>
-            </div>
+            <PhotosProduit
+              photos={form.photos}
+              onChange={(photos) => setForm((prev) => ({ ...prev, photos }))}
+              disabled={submitting}
+            />
           </div>
 
           {error ? <p className="error-text">{error}</p> : null}
