@@ -1,5 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { getCommandes, updateStatutCommande, deleteCommande } from '../services/boutiqueService';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  getCommandes,
+  updateStatutCommande,
+  deleteCommande,
+  marquerCommandeLue,
+  marquerToutesCommandesLues,
+} from '../services/boutiqueService';
+import { EVENEMENT_COMMANDE_RECUE } from '../../../hooks/useCommandesNonLues';
 import { usePagination } from '../../../hooks/usePagination';
 import Pagination from '../../../components/Pagination';
 import { IconSearch, IconClipboard, IconRefresh, IconDownload } from '../components/BoutiqueIcons';
@@ -81,11 +88,10 @@ export default function CommandesPage() {
   const [dateDebut, setDateDebut]         = useState('');
   const [dateFin, setDateFin]             = useState('');
 
-  /* ── Nouvelles commandes (polling) ── */
-  const [nouvellesIds, setNouvellesIds]   = useState(new Set());
-  const [nbNouvelles, setNbNouvelles]     = useState(0);
-  const connuesRef                        = useRef(new Set());
-  const premiereCharge                    = useRef(true);
+  /* ── Alertes (notifications du navigateur) ── */
+  const [permissionAlertes, setPermissionAlertes] = useState(
+    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
+  );
 
   /* ── UI ── */
   const [commandeDetail, setCommandeDetail] = useState(null);
@@ -105,38 +111,6 @@ export default function CommandesPage() {
       setErreur(null);
       const data = await getCommandes(filtreStatut || null);
 
-      /* Détection nouvelles commandes (hors première charge) */
-      if (!premiereCharge.current) {
-        const nouvelles = data.filter(
-          (c) => c.statut === 'en_attente' && !connuesRef.current.has(c.id)
-        );
-        if (nouvelles.length > 0) {
-          setNouvellesIds((prev) => {
-            const next = new Set(prev);
-            nouvelles.forEach((c) => next.add(c.id));
-            return next;
-          });
-          setNbNouvelles((n) => n + nouvelles.length);
-          /* Son de notification (discret) */
-          try {
-            const ctx = new (window.AudioContext || window.webkitAudioContext)();
-            const osc = ctx.createOscillator();
-            const gain = ctx.createGain();
-            osc.connect(gain);
-            gain.connect(ctx.destination);
-            osc.frequency.value = 880;
-            gain.gain.setValueAtTime(0.15, ctx.currentTime);
-            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
-            osc.start(ctx.currentTime);
-            osc.stop(ctx.currentTime + 0.4);
-          } catch { /* AudioContext non dispo — pas grave */ }
-        }
-      }
-
-      /* Mémoriser les IDs connus */
-      data.forEach((c) => connuesRef.current.add(c.id));
-      premiereCharge.current = false;
-
       setCommandes(data);
       if (!silencieux) goToPage(1);
     } catch {
@@ -148,9 +122,17 @@ export default function CommandesPage() {
 
   /* Chargement initial + rechargement quand le filtre statut change */
   useEffect(() => {
-    premiereCharge.current = true;
     loadCommandes(false);
   }, [filtreStatut]); // eslint-disable-line
+
+  /* Nouvelle commande reçue en temps réel : on rafraîchit la liste */
+  useEffect(() => {
+    const auNouveau = () => loadCommandes(true);
+    window.addEventListener(EVENEMENT_COMMANDE_RECUE, auNouveau);
+    return () => window.removeEventListener(EVENEMENT_COMMANDE_RECUE, auNouveau);
+  }, [loadCommandes]);
+
+  const nbNonLues = useMemo(() => commandes.filter((c) => c.lue === false).length, [commandes]);
 
   /* Polling toutes les 30s */
   useEffect(() => {
@@ -210,8 +192,6 @@ export default function CommandesPage() {
     try {
       setActionLoading(commandeId + statut);
       await updateStatutCommande(commandeId, statut);
-      /* Retirer du badge nouvelles */
-      setNouvellesIds((prev) => { const n = new Set(prev); n.delete(commandeId); return n; });
       await loadCommandes(true);
       if (commandeDetail?.id === commandeId) setCommandeDetail(null);
     } catch (e) {
@@ -226,7 +206,6 @@ export default function CommandesPage() {
     try {
       setActionLoading(commandeId + 'delete');
       await deleteCommande(commandeId);
-      connuesRef.current.delete(commandeId);
       await loadCommandes(true);
     } catch (e) {
       alert('Erreur : ' + e.message);
@@ -235,9 +214,35 @@ export default function CommandesPage() {
     }
   }
 
-  function effacerBadge() {
-    setNouvellesIds(new Set());
-    setNbNouvelles(0);
+  /* Ouvrir une commande la marque comme lue (comme un message sur WhatsApp) */
+  function ouvrirCommande(cmd) {
+    setCommandeDetail(cmd);
+    if (cmd.lue === false) {
+      setCommandes((prev) => prev.map((c) => (c.id === cmd.id ? { ...c, lue: true } : c)));
+      marquerCommandeLue(cmd.id).catch(() => {});
+    }
+  }
+
+  async function toutMarquerCommeLu() {
+    setCommandes((prev) => prev.map((c) => ({ ...c, lue: true })));
+    try {
+      await marquerToutesCommandesLues();
+    } catch (e) {
+      alert('Erreur : ' + e.message);
+      loadCommandes(true);
+    }
+  }
+
+  async function activerAlertes() {
+    if (typeof Notification === 'undefined') return;
+    const resultat = await Notification.requestPermission();
+    setPermissionAlertes(resultat);
+    if (resultat === 'granted') {
+      new Notification('Alertes activées', {
+        body: 'Vous serez prévenu à chaque nouvelle commande, même quand SalesBoard est en arrière-plan.',
+        icon: '/pwa-192x192.png',
+      });
+    }
   }
 
   function reinitialiserFiltres() {
@@ -260,18 +265,30 @@ export default function CommandesPage() {
           <div>
             <h2>
               Commandes en ligne
-              {nbNouvelles > 0 && (
+              {nbNonLues > 0 && (
                 <span
                   className="commandes-new-badge"
-                  onClick={effacerBadge}
-                  title="Cliquer pour effacer"
+                  onClick={toutMarquerCommeLu}
+                  title="Tout marquer comme lu"
                 >
-                  +{nbNouvelles} nouvelle{nbNouvelles > 1 ? 's' : ''}
+                  {nbNonLues} non lue{nbNonLues > 1 ? 's' : ''}
                 </span>
               )}
             </h2>
-            <p>Gérez les commandes reçues depuis votre boutique. Actualisé toutes les 30 s.</p>
+            <p>Gérez les commandes reçues depuis votre boutique. Les nouvelles commandes arrivent en temps réel.</p>
           </div>
+          <div className="table-actions">
+            {nbNonLues > 0 && (
+              <button className="secondary-outline-btn" type="button" onClick={toutMarquerCommeLu}>
+                Tout marquer comme lu
+              </button>
+            )}
+            {permissionAlertes === 'default' && (
+              <button className="secondary-outline-btn commandes-alertes-btn" type="button" onClick={activerAlertes}
+                title="Recevoir une notification à chaque nouvelle commande">
+                🔔 Activer les alertes
+              </button>
+            )}
           <button
             className="secondary-outline-btn commandes-refresh-btn"
             type="button"
@@ -280,6 +297,7 @@ export default function CommandesPage() {
           >
             {loading ? '...' : <><IconRefresh size={14} /> Actualiser</>}
           </button>
+          </div>
         </div>
 
         <div className="kpi-grid">
@@ -439,7 +457,7 @@ export default function CommandesPage() {
                   {paginatedItems.map((cmd) => {
                     const suivant  = STATUT_SUIVANT[cmd.statut];
                     const isLoad   = actionLoading?.startsWith(cmd.id);
-                    const estNouvelle = nouvellesIds.has(cmd.id);
+                    const estNouvelle = cmd.lue === false;
                     return (
                       <tr key={cmd.id} className={estNouvelle ? 'commande-row-nouvelle' : ''}>
                         <td>{formatDate(cmd.created_at)}</td>
@@ -457,7 +475,7 @@ export default function CommandesPage() {
                         </td>
                         <td>
                           <div className="table-actions">
-                            <button className="table-action-btn edit" onClick={() => setCommandeDetail(cmd)}>
+                            <button className="table-action-btn edit" onClick={() => ouvrirCommande(cmd)}>
                               Détail
                             </button>
                             {suivant && (
@@ -501,7 +519,7 @@ export default function CommandesPage() {
               {paginatedItems.map((cmd) => {
                 const suivant     = STATUT_SUIVANT[cmd.statut];
                 const isLoad      = actionLoading?.startsWith(cmd.id);
-                const estNouvelle = nouvellesIds.has(cmd.id);
+                const estNouvelle = cmd.lue === false;
                 return (
                   <article
                     key={cmd.id}
@@ -538,7 +556,7 @@ export default function CommandesPage() {
                     </div>
 
                     <div className="mobile-sale-actions">
-                      <button className="table-action-btn edit" onClick={() => setCommandeDetail(cmd)}>
+                      <button className="table-action-btn edit" onClick={() => ouvrirCommande(cmd)}>
                         Voir le détail
                       </button>
                       {suivant && (
