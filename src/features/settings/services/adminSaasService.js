@@ -5,9 +5,9 @@ function normalizeId(value) {
 }
 
 export async function getEntreprisesSaas() {
+  // Vue réservée au super admin, servie par une fonction SQL qui vérifie le rôle.
   const { data, error } = await supabase
-    .from('entreprises_saas_overview')
-    .select('*')
+    .rpc('admin_entreprises_overview')
     .order('created_at', { ascending: false });
 
   if (error) throw error;

@@ -66,31 +66,26 @@ async function fetchProduit(boutiqueId, reference) {
   const supabaseKey = process.env.VITE_SUPABASE_ANON_KEY;
   if (!supabaseUrl || !supabaseKey) return null;
 
-  /* On cherche dans boutique_produits → produits via la référence */
-  const apiUrl = new URL(`${supabaseUrl}/rest/v1/boutique_produits`);
-  apiUrl.searchParams.set('boutique_id', `eq.${boutiqueId}`);
-  apiUrl.searchParams.set('select', 'prix_vente,produits(id,nom,reference,prixUnitaire,stock,image_url)');
-  apiUrl.searchParams.set('limit', '200'); // récupère tous les produits de la boutique
+  /* Produits publics de la boutique (fonction SQL accessible sans compte) */
+  const apiUrl = `${supabaseUrl}/rest/v1/rpc/produits_boutique_publique`;
 
   try {
-    const res = await fetch(apiUrl.toString(), {
+    const res = await fetch(apiUrl, {
+      method: 'POST',
       headers: {
         apikey: supabaseKey,
         Authorization: `Bearer ${supabaseKey}`,
         Accept: 'application/json',
+        'Content-Type': 'application/json',
       },
+      body: JSON.stringify({ p_boutique_id: boutiqueId }),
     });
     if (!res.ok) return null;
-    const rows = await res.json();
+    const produits = await res.json();
     /* Cherche le produit par référence (insensible à la casse) */
-    const row = (rows || []).find(
-      (r) => r.produits?.reference?.toLowerCase() === reference.toLowerCase()
-    );
-    if (!row?.produits) return null;
-    return {
-      ...row.produits,
-      prixUnitaire: row.prix_vente ? Number(row.prix_vente) : row.produits.prixUnitaire,
-    };
+    return (produits || []).find(
+      (p) => p?.reference?.toLowerCase() === reference.toLowerCase()
+    ) || null;
   } catch { return null; }
 }
 
