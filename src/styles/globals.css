@@ -9575,3 +9575,124 @@ img {
 @media (max-width: 600px) {
   .toast-commande { top: auto; bottom: 20px; left: 16px; right: 16px; }
 }
+
+/* ── Page Produits : description ── */
+.produits-description-field { grid-column: 1 / -1; }
+.produits-description-field textarea {
+  width: 100%;
+  resize: vertical;
+  font: inherit;
+}
+.produits-champ-aide { color: #94a3b8; font-size: 0.78rem; }
+
+/* ════════════════════════════════════════════════════════════
+   BOUTIQUE : catégories, tri, promotions, description
+   ════════════════════════════════════════════════════════════ */
+.boutique-tri {
+  flex-shrink: 0;
+  padding: 10px 12px;
+  border: 1.5px solid rgba(15, 23, 42, 0.1);
+  border-radius: 12px;
+  background: #ffffff;
+  color: #0f172a;
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.boutique-categories {
+  display: flex;
+  gap: 8px;
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 14px 20px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.boutique-categories::-webkit-scrollbar { display: none; }
+.boutique-categorie {
+  flex-shrink: 0;
+  padding: 8px 16px;
+  border: 1.5px solid rgba(15, 23, 42, 0.12);
+  border-radius: 999px;
+  background: #ffffff;
+  color: #334155;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+.boutique-categorie.active { color: #ffffff; }
+.boutique-badge-promo {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+.boutique-card-prix-barre,
+.fiche-suggestion-barre {
+  margin-left: 8px;
+  color: #94a3b8;
+  font-size: 0.8em;
+  font-weight: 600;
+}
+.fiche-prix-ligne {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 4px;
+}
+.fiche-prix-ligne .fiche-prix { margin: 0; }
+.fiche-prix-barre { color: #94a3b8; font-size: 1.1rem; font-weight: 600; }
+.fiche-remise {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 0.85rem;
+  font-weight: 800;
+}
+.fiche-economie { margin: 0 0 10px; color: #15803d; font-size: 0.88rem; font-weight: 700; }
+.fiche-categorie {
+  display: inline-block;
+  align-self: flex-start;
+  margin: 4px 0 12px;
+  padding: 3px 10px;
+  border-radius: 8px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.fiche-description {
+  margin: 0 0 18px;
+  color: #334155;
+  font-size: 0.94rem;
+  line-height: 1.6;
+  white-space: pre-line;
+}
+.boutique-toast-whatsapp {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border: none;
+  border-radius: 10px;
+  background: #22c55e;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 0.85rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+@media (max-width: 600px) {
+  .boutique-categories { padding: 12px 12px 0; }
+  .boutique-tri { max-width: 42%; font-size: 0.82rem; padding: 9px 8px; }
+}

@@ -174,6 +174,7 @@ export async function getBoutiqueProduits(boutiqueId) {
       ordre,
       produit_id,
       prix_vente,
+      prix_barre,
       produits (
         id, nom, reference, prixUnitaire, stock, image_url
       )
@@ -187,6 +188,7 @@ export async function getBoutiqueProduits(boutiqueId) {
     boutique_produit_id: row.id,
     ordre: row.ordre,
     prix_vente: row.prix_vente, // prix personnalisé ou null
+    prix_barre: row.prix_barre, // prix "avant promo" affiché barré, ou null
   }));
 }
 
@@ -212,10 +214,14 @@ export async function addProduitBoutique(boutiqueId, produitId, entrepriseId, pr
 /**
  * Met à jour le prix de vente d'un produit en boutique
  */
-export async function updatePrixVenteBoutique(boutiqueId, produitId, prixVente) {
+export async function updatePrixVenteBoutique(boutiqueId, produitId, prixVente, prixBarre) {
+  const updateData = { prix_vente: prixVente ? Number(prixVente) : null };
+  // Prix barré (promotion) : n'est modifié que s'il est fourni
+  if (prixBarre !== undefined) updateData.prix_barre = prixBarre ? Number(prixBarre) : null;
+
   const { error } = await supabase
     .from('boutique_produits')
-    .update({ prix_vente: prixVente ? Number(prixVente) : null })
+    .update(updateData)
     .eq('boutique_id', boutiqueId)
     .eq('produit_id', produitId);
 
