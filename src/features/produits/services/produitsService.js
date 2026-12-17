@@ -100,6 +100,25 @@ export async function addProduit(payload) {
     .single();
 
   if (error) throw error;
+
+  // Historique : le stock de départ apparaît comme une première entrée
+  if (Number(data?.stock) > 0) {
+    await supabase
+      .from('mouvements_stock')
+      .insert([{
+        entreprise_id: profile.entreprise_id,
+        produit_id: data.id,
+        type_mouvement: 'entree',
+        quantite: Number(data.stock),
+        note: 'Stock initial',
+        stock_avant: 0,
+        stock_apres: Number(data.stock),
+      }])
+      .then(({ error: mouvementError }) => {
+        if (mouvementError) console.warn('Historique du stock initial non enregistré :', mouvementError.message);
+      });
+  }
+
   return data;
 }
 
