@@ -20,6 +20,7 @@ const TeamPage = lazy(() => import('../features/team/pages/TeamPage'));
 const BoutiquePage = lazy(() => import('../features/boutique/pages/BoutiquePage'));
 const SuiviCommandePage = lazy(() => import('../features/boutique/pages/SuiviCommandePage'));
 const CommandesPage = lazy(() => import('../features/boutique/pages/CommandesPage'));
+const AidePage = lazy(() => import('../features/aide/pages/AidePage'));
 const MaBoutiquePage = lazy(() => import('../features/boutique/pages/MaBoutiquePage'));
 import AppShell from '../components/layout/AppShell';
 import AdminSaasShell from '../components/layout/AdminSaasShell';
@@ -198,6 +199,14 @@ export const router = createBrowserRouter([
         element: (
           <RoleRoute allowedRoles={['owner', 'admin', 'vendeur']}>
             <CommandesPage />
+          </RoleRoute>
+        ),
+      },
+      {
+        path: 'aide',
+        element: (
+          <RoleRoute allowedRoles={['owner', 'admin', 'vendeur', 'comptable', 'lecteur']}>
+            <AidePage />
           </RoleRoute>
         ),
       },

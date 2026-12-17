@@ -9884,3 +9884,106 @@ img {
   .mobile-topbar { background: #ffffff; }
   .mobile-topbar .mobile-brand { flex: 1; min-width: 0; }
 }
+
+/* ════════════════════════════════════════════════════════════
+   PAGE AIDE (FAQ)
+   ════════════════════════════════════════════════════════════ */
+.aide-recherche {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  margin-bottom: 14px;
+  border: 1.5px solid rgba(15, 23, 42, 0.1);
+  border-radius: 14px;
+  background: #ffffff;
+  color: #64748b;
+}
+.aide-recherche:focus-within { border-color: #3b82f6; }
+.aide-recherche input {
+  flex: 1;
+  min-width: 0;
+  padding: 14px 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  font-size: 0.98rem;
+  color: #0f172a;
+}
+.aide-recherche button {
+  display: inline-flex;
+  border: none;
+  background: none;
+  color: #94a3b8;
+  cursor: pointer;
+}
+.aide-categories {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 18px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.aide-categories::-webkit-scrollbar { display: none; }
+.aide-categorie {
+  flex-shrink: 0;
+  padding: 8px 14px;
+  border: 1.5px solid rgba(15, 23, 42, 0.1);
+  border-radius: 999px;
+  background: #ffffff;
+  color: #334155;
+  font-size: 0.86rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.aide-categorie.active { background: #0f172a; border-color: #0f172a; color: #ffffff; }
+.aide-liste { display: grid; gap: 10px; }
+.aide-item {
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 14px;
+  background: #ffffff;
+  overflow: hidden;
+}
+.aide-item.ouverte { border-color: rgba(59, 130, 246, 0.35); box-shadow: 0 6px 18px rgba(15, 23, 42, 0.05); }
+.aide-question {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  border: none;
+  background: none;
+  text-align: left;
+  font: inherit;
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: #0f172a;
+  cursor: pointer;
+}
+.aide-chevron { flex-shrink: 0; color: #64748b; transition: transform 0.2s ease; }
+.aide-item.ouverte .aide-chevron { transform: rotate(180deg); }
+.aide-reponse { padding: 0 18px 18px; }
+.aide-reponse p {
+  margin: 0 0 12px;
+  color: #334155;
+  line-height: 1.65;
+  white-space: pre-line;
+}
+.aide-lien {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 0.88rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+.aide-vide { padding: 24px; border-radius: 14px; background: #f8fafc; color: #475569; text-align: center; }
+.aide-vide p { margin: 4px 0; }
+.aide-compteur { margin: 16px 0 0; font-size: 0.82rem; color: #94a3b8; }
