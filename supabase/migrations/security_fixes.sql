@@ -10,6 +10,12 @@
 -- Avant : fonction SECURITY DEFINER sans contrôle, appelable par n'importe qui
 -- avec la clé publique (anon) → on pouvait modifier le stock de toute entreprise.
 
+-- Une ancienne version de la fonction existait en production avec les
+-- paramètres dans un autre ordre (p_entreprise_id, p_produit_id, p_quantite).
+-- Elle n'était pas protégée et créait une ambiguïté avec la nouvelle version
+-- ("Could not choose the best candidate function") : on la supprime.
+drop function if exists public.decrement_stock(uuid, bigint, integer);
+
 create or replace function public.decrement_stock(
   p_produit_id    bigint,
   p_entreprise_id uuid,
