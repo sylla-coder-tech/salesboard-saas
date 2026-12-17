@@ -9753,3 +9753,86 @@ img {
   font-weight: 700;
   vertical-align: middle;
 }
+
+/* ════════════════════════════════════════════════════════════
+   STOCK : état des stocks et historique avant / après
+   ════════════════════════════════════════════════════════════ */
+.stock-live-erreur strong { color: #dc2626; }
+.stock-recherche {
+  min-width: 220px;
+  padding: 10px 14px;
+  border: 1.5px solid rgba(15, 23, 42, 0.1);
+  border-radius: 12px;
+  font: inherit;
+}
+.stock-etat-liste {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 14px;
+}
+.stock-etat-carte {
+  padding: 16px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 16px;
+  background: #ffffff;
+}
+.stock-etat-tete {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.stock-etat-tete h3 { margin: 0 0 2px; font-size: 1rem; color: #0f172a; }
+.stock-etat-tete p { margin: 0; font-size: 0.8rem; color: #94a3b8; }
+.stock-etat-actuel { text-align: right; }
+.stock-etat-actuel span { display: block; font-size: 0.75rem; color: #64748b; }
+.stock-etat-actuel strong { font-size: 1.5rem; color: #0f172a; }
+.stock-etat-actuel strong.faible { color: #c2410c; }
+.stock-etat-actuel strong.rupture { color: #dc2626; }
+.stock-etat-details {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.stock-etat-details div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+.stock-etat-details span { font-size: 0.72rem; color: #64748b; }
+.stock-etat-details strong { font-size: 1.05rem; color: #0f172a; }
+.stock-etat-details small { font-size: 0.72rem; color: #94a3b8; }
+.stock-etat-barre {
+  position: relative;
+  height: 26px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #f1f5f9;
+}
+.stock-etat-remplissage {
+  height: 100%;
+  border-radius: 8px;
+  background: #22c55e;
+  transition: width 0.3s ease;
+}
+.stock-etat-remplissage.moyen { background: #f59e0b; }
+.stock-etat-remplissage.bas { background: #ef4444; }
+.stock-etat-barre span {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+.stock-etat-info { margin: 0; font-size: 0.82rem; color: #64748b; }
+@media (max-width: 600px) {
+  .stock-etat-liste { grid-template-columns: 1fr; }
+  .stock-recherche { min-width: 0; width: 100%; }
+}
