@@ -150,14 +150,23 @@ export async function updateEntreprisePlan(entrepriseId, planId) {
   };
 }
 
-export async function updateEntrepriseStatus(entrepriseId, statutAbonnement) {
+/**
+ * Change le statut d'abonnement. dateFin (optionnelle) fixe en même temps
+ * l'échéance : 'AAAA-MM-JJ', ou null pour un abonnement sans limite.
+ */
+export async function updateEntrepriseStatus(entrepriseId, statutAbonnement, dateFin) {
   if (!entrepriseId || !statutAbonnement) {
     throw new Error('Entreprise et statut sont obligatoires.');
   }
 
+  const updateData = { statut_abonnement: statutAbonnement };
+  if (dateFin !== undefined) {
+    updateData.date_fin_abonnement = toFinDeJournee(dateFin);
+  }
+
   const { data, error } = await supabase
     .from('entreprises')
-    .update({ statut_abonnement: statutAbonnement })
+    .update(updateData)
     .eq('id', entrepriseId)
     .select()
     .single();
@@ -167,6 +176,36 @@ export async function updateEntrepriseStatus(entrepriseId, statutAbonnement) {
   return {
     success: true,
     message: 'Statut mis à jour avec succès.',
+    data,
+  };
+}
+
+// 'AAAA-MM-JJ' → fin de cette journée (l'abonnement reste valable tout le jour)
+function toFinDeJournee(dateFin) {
+  if (!dateFin) return null;
+  return new Date(`${dateFin}T23:59:59`).toISOString();
+}
+
+/**
+ * Prolonge ou modifie l'échéance d'un abonnement ('AAAA-MM-JJ' ou null = sans limite).
+ */
+export async function updateEntrepriseDateFin(entrepriseId, dateFin) {
+  if (!entrepriseId) {
+    throw new Error('Entreprise obligatoire.');
+  }
+
+  const { data, error } = await supabase
+    .from('entreprises')
+    .update({ date_fin_abonnement: toFinDeJournee(dateFin) })
+    .eq('id', entrepriseId)
+    .select()
+    .single();
+
+  if (error) throw error;
+
+  return {
+    success: true,
+    message: dateFin ? 'Échéance mise à jour.' : 'Abonnement désormais sans échéance.',
     data,
   };
 }
