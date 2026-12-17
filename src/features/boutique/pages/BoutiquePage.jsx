@@ -16,6 +16,7 @@ import {
 import { useBoutiqueOGMeta } from '../../../hooks/useBoutiqueOGMeta';
 import FicheProduit from '../components/FicheProduit';
 import { remisePourcent } from '../utils/promo';
+import { ArrowRight, Check, X } from 'lucide-react';
 
 function formatGNF(value) {
   return new Intl.NumberFormat('fr-FR').format(Number(value || 0)) + ' GNF';
@@ -305,7 +306,7 @@ export default function BoutiquePage() {
     const produit = detailProduit;
     setPanier((prev) => ({ ...prev, [produit.id]: qte }));
     setDetailProduit(null);
-    setToastAjout(`${produit.nom} ajouté au panier ✓`);
+    setToastAjout(`${produit.nom} ajouté au panier`);
     setTimeout(() => setToastAjout(null), 2500);
   }
 
@@ -377,7 +378,7 @@ export default function BoutiquePage() {
                 className="boutique-toast-suivi"
                 style={{ color: couleur }}
               >
-                Suivre →
+                Suivre <ArrowRight size={14} style={{ verticalAlign: '-2px' }} />
               </a>
             )}
             <button
@@ -691,7 +692,7 @@ export default function BoutiquePage() {
                   onClick={() => setShowForm(true)}
                   type="button"
                 >
-                  Commander →
+                  Commander <ArrowRight size={16} style={{ verticalAlign: '-3px' }} />
                 </button>
               </div>
             </div>
@@ -716,7 +717,11 @@ export default function BoutiquePage() {
         />
       )}
 
-      {toastAjout && <div className="boutique-toast-ajout" role="status">{toastAjout}</div>}
+      {toastAjout && (
+        <div className="boutique-toast-ajout" role="status">
+          <Check size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />{toastAjout}
+        </div>
+      )}
 
       {/* ════════════════════════════════
           MODAL FORMULAIRE COMMANDE
@@ -730,8 +735,9 @@ export default function BoutiquePage() {
                 className="boutique-modal-close"
                 onClick={() => setShowForm(false)}
                 type="button"
+                aria-label="Fermer"
               >
-                ✕
+                <X size={18} />
               </button>
             </div>
 

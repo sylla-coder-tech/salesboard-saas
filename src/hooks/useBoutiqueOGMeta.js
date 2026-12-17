@@ -10,7 +10,7 @@ import { useEffect } from 'react';
  * - Avec produit   → OG tags du produit (nom, prix, image)
  *
  * Compatible : WhatsApp, iMessage, Telegram, LinkedIn, Twitter/X, Slack.
- * ⚠️  Facebook/Instagram nécessitent l'Edge Function SSR (api/og-boutique.js).
+ * Attention : Facebook/Instagram nécessitent l'Edge Function SSR (api/og-boutique.js).
  *
  * @param {Object|null} boutique - Objet boutique chargé depuis Supabase
  * @param {Object|null} produit  - Produit actuellement ouvert (optionnel)

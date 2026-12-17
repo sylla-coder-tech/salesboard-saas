@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { clearConversationHistory, loadConversationHistory, saveMessage } from '../services/aiHistoryService';
 import { askGroqAssistant } from '../services/aiGroqService';
+import { CornerDownLeft, Sparkles } from 'lucide-react';
 
 const periodOptions = [
   { value: 'today', label: "Aujourd'hui" },
@@ -21,7 +22,7 @@ const starterQuestions = [
 
 const WELCOME_MESSAGE = {
   role: 'assistant',
-  text: "Bonjour 👋 Je suis votre assistant IA. Posez-moi une question sur vos ventes, produits, bénéfices, stocks, crédits — ou sur n'importe quel sujet business : étude de marché, stratégie, prix, etc.",
+  text: "Bonjour, je suis votre assistant IA. Posez-moi une question sur vos ventes, produits, bénéfices, stocks, crédits — ou sur n'importe quel sujet business : étude de marché, stratégie, prix, etc.",
   isWelcome: true,
 };
 
@@ -193,7 +194,7 @@ function MessageBubble({ message }) {
           letterSpacing: '0.3px',
         }}
       >
-        {isUser ? 'Vous' : '✦ Assistant IA'}
+        {isUser ? 'Vous' : <><Sparkles size={13} style={{ verticalAlign: '-2px' }} /> Assistant IA</>}
       </span>
 
       <div
@@ -424,7 +425,7 @@ export default function AiChatPage() {
               {loading ? (
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px' }}>
                   <span style={{ fontSize: '11px', fontWeight: 700, color: '#7c3aed', paddingInline: '4px' }}>
-                    ✦ Assistant IA
+                    <Sparkles size={14} style={{ verticalAlign: '-2px' }} /> Assistant IA
                   </span>
                   <div
                     style={{
@@ -521,7 +522,7 @@ export default function AiChatPage() {
                 disabled={loading || loadingHistory || !input.trim()}
                 style={{ minWidth: '90px' }}
               >
-                {loading ? 'En cours...' : 'Envoyer ↵'}
+                {loading ? 'En cours...' : <>Envoyer <CornerDownLeft size={14} style={{ verticalAlign: '-2px' }} /></>}
               </button>
             </div>
           </div>

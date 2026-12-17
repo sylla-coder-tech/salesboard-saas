@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Share, X } from 'lucide-react';
 
 /**
  * Détecte si l'appareil est iOS (iPhone / iPad)
@@ -88,7 +89,7 @@ export default function PWAInstallPrompt() {
             Installer
           </button>
           <button style={styles.closeBtn} onClick={handleDismiss} aria-label="Fermer">
-            ✕
+            <X size={16} />
           </button>
         </div>
       </div>
@@ -105,14 +106,14 @@ export default function PWAInstallPrompt() {
             <p style={styles.title}>Installer SalesBoard</p>
             <p style={styles.subtitle}>
               Appuyez sur{' '}
-              <span style={styles.iosShare}>⎙</span>{' '}
+              <span style={styles.iosShare}><Share size={14} style={{ verticalAlign: '-2px' }} /></span>{' '}
               puis <strong>« Ajouter à l'écran d'accueil »</strong>
             </p>
           </div>
         </div>
         <div style={styles.actions}>
           <button style={styles.closeBtn} onClick={handleDismiss} aria-label="Fermer">
-            ✕
+            <X size={16} />
           </button>
         </div>
         {/* Flèche pointant vers le bas (barre Safari) */}

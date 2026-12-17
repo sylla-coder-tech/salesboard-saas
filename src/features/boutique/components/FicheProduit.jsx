@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { IconBox, IconDownload, IconWhatsApp } from './BoutiqueIcons';
 import { remisePourcent } from '../utils/promo';
+import { Check } from 'lucide-react';
 
 function formatGNF(value) {
   return new Intl.NumberFormat('fr-FR').format(Number(value || 0)) + ' GNF';
@@ -378,7 +379,7 @@ export default function FicheProduit({
                 <IconWhatsApp size={16} /> WhatsApp
               </button>
               <button type="button" className="fiche-btn-partage" onClick={copierLien}>
-                <IconLien size={16} /> {lienCopie ? 'Lien copié ✓' : 'Copier le lien'}
+                <IconLien size={16} /> {lienCopie ? <>Lien copié <Check size={14} /></> : 'Copier le lien'}
               </button>
             </div>
           </div>

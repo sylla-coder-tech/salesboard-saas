@@ -5,6 +5,7 @@ import {
   IconBox, IconSearch, IconInbox, IconCheckCircle, IconTruck,
   IconClock, IconXCircle, IconCheck,
 } from '../components/BoutiqueIcons';
+import { ArrowRight } from 'lucide-react';
 
 function formatGNF(value) {
   return new Intl.NumberFormat('fr-FR').format(Number(value || 0)) + ' GNF';
@@ -283,7 +284,7 @@ export default function SuiviCommandePage() {
                     className="suivi-boutique-link"
                     style={{ color: couleur }}
                   >
-                    Retourner à la boutique →
+                    Retourner à la boutique <ArrowRight size={15} style={{ verticalAlign: '-3px' }} />
                   </a>
                 )}
               </section>

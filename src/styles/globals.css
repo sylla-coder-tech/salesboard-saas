@@ -9836,3 +9836,51 @@ img {
   .stock-etat-liste { grid-template-columns: 1fr; }
   .stock-recherche { min-width: 0; width: 100%; }
 }
+
+/* ── Icônes SVG dans les boutons : bien centrées ── */
+.photos-produit-actions button,
+.menu-toggle-btn,
+.boutique-prix-save-btn,
+.boutique-modal-close,
+.toast-commande button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ════════════════════════════════════════════════════════════
+   BARRE DU HAUT FIXE (ordinateur) — reste en haut au défilement
+   ════════════════════════════════════════════════════════════ */
+@media (min-width: 769px) {
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: rgba(248, 250, 252, 0.92);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    transition: padding 0.2s ease, box-shadow 0.2s ease;
+  }
+  .topbar h1 { transition: font-size 0.2s ease; }
+  .topbar p { transition: opacity 0.2s ease; }
+
+  .topbar.topbar-compacte {
+    padding-top: 12px;
+    padding-bottom: 12px;
+    align-items: center;
+    border-bottom: 1px solid var(--line);
+    box-shadow: 0 6px 20px rgba(15, 23, 42, 0.06);
+  }
+  .topbar.topbar-compacte h1 { font-size: 1.35rem; }
+  .topbar.topbar-compacte p { display: none; }
+  .topbar.topbar-compacte .topbar-brand-logo { width: 38px; height: 38px; }
+  .topbar.topbar-compacte .topbar-brand-wrap { align-items: center; }
+  .topbar.topbar-compacte h1 { line-height: 1.2; }
+  .topbar.topbar-compacte .topbar-brand-logo span { font-size: 1rem; }
+}
+
+/* ── Barre mobile : opaque et bouton « Sortir » calé à droite ── */
+@media (max-width: 768px) {
+  .mobile-topbar { background: #ffffff; }
+  .mobile-topbar .mobile-brand { flex: 1; min-width: 0; }
+}
