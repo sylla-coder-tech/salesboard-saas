@@ -230,6 +230,35 @@ export async function updatePrixVenteBoutique(boutiqueId, produitId, prixVente, 
 }
 
 /**
+ * Publication d'un produit depuis le formulaire Produits :
+ * publie (ou met à jour) le produit dans la boutique avec son prix public et
+ * son prix avant promo, ou le retire. Sans boutique, ne fait rien.
+ */
+export async function enregistrerPublicationProduit(boutique, produitId, { publie, prixVente, prixBarre }) {
+  if (!boutique?.id || !produitId) return;
+
+  if (!publie) {
+    await removeProduitBoutique(boutique.id, produitId);
+    return;
+  }
+
+  const { error } = await supabase
+    .from('boutique_produits')
+    .upsert(
+      {
+        boutique_id: boutique.id,
+        produit_id: produitId,
+        entreprise_id: boutique.entreprise_id,
+        prix_vente: prixVente ? Number(prixVente) : null,
+        prix_barre: prixBarre ? Number(prixBarre) : null,
+      },
+      { onConflict: 'boutique_id,produit_id' }
+    );
+
+  if (error) throw error;
+}
+
+/**
  * Retire un produit de la boutique
  */
 export async function removeProduitBoutique(boutiqueId, produitId) {

@@ -10,6 +10,11 @@ import {
   updateProduit,
 } from '../services/produitsService';
 import PhotosProduit from '../components/PhotosProduit';
+import {
+  enregistrerPublicationProduit,
+  getBoutiqueProduits,
+  getMyBoutique,
+} from '../../boutique/services/boutiqueService';
 
 function formatGNF(value) {
   return new Intl.NumberFormat('fr-FR').format(Number(value || 0)) + ' GNF';
@@ -28,7 +33,12 @@ const initialForm = {
   description: '',
   categorie: '',
   photos: [],
+  // Boutique en ligne
+  publie: true,
+  prixBoutique: '',
+  prixAvantPromo: '',
 };
+
 
 // Photos existantes d'un produit, dans l'ordre (principale en premier)
 function photosDuProduit(produit) {
@@ -86,9 +96,28 @@ export default function ProduitsPage() {
     }
   }
 
+  // Boutique en ligne : produits publiés et leurs prix
+  const [boutique, setBoutique] = useState(null);
+  const [publications, setPublications] = useState({});
+
+  async function loadPublications() {
+    try {
+      const b = await getMyBoutique();
+      setBoutique(b);
+      if (!b) return;
+      const actifs = await getBoutiqueProduits(b.id);
+      const map = {};
+      actifs.forEach((p) => { map[p.id] = { prix_vente: p.prix_vente, prix_barre: p.prix_barre }; });
+      setPublications(map);
+    } catch {
+      /* boutique indisponible : le formulaire fonctionne sans */
+    }
+  }
+
   useEffect(() => {
     loadProduits();
-  }, []);
+    if (canManage) loadPublications();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   function resetForm() {
     setForm(initialForm);
@@ -116,6 +145,9 @@ export default function ProduitsPage() {
       description: produit.description || '',
       categorie: produit.categorie || '',
       photos: photosDuProduit(produit),
+      publie: Boolean(publications[produit.id]),
+      prixBoutique: publications[produit.id]?.prix_vente ?? '',
+      prixAvantPromo: publications[produit.id]?.prix_barre ?? '',
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -163,17 +195,36 @@ export default function ProduitsPage() {
     setError('');
     setSuccessMsg('');
 
+    // Le prix avant promo doit être plus élevé que le prix affiché en boutique
+    const prixAffiche = Number(form.prixBoutique || form.prixUnitaire || 0);
+    if (boutique && form.publie && form.prixAvantPromo && Number(form.prixAvantPromo) <= prixAffiche) {
+      setError(`Le prix avant promo doit être plus élevé que le prix affiché en boutique (${formatGNF(prixAffiche)}).`);
+      setSubmitting(false);
+      return;
+    }
+
     try {
-      if (editingId) {
-        await updateProduit(editingId, form);
-        setSuccessMsg('Produit modifié avec succès.');
-      } else {
-        await addProduit(form);
-        setSuccessMsg('Produit ajouté avec succès.');
+      const produit = editingId
+        ? await updateProduit(editingId, form)
+        : await addProduit(form);
+
+      // Publication dans la boutique en ligne
+      if (boutique && produit?.id) {
+        const etaitPublie = Boolean(publications[produit.id]);
+        if (form.publie || etaitPublie) {
+          await enregistrerPublicationProduit(boutique, produit.id, {
+            publie: form.publie,
+            prixVente: form.prixBoutique,
+            prixBarre: form.prixAvantPromo,
+          });
+        }
       }
 
+      const enLigne = boutique && form.publie ? ' et publié dans votre boutique' : '';
+      setSuccessMsg(editingId ? `Produit modifié${enLigne}.` : `Produit ajouté${enLigne}.`);
+
       resetForm();
-      await loadProduits();
+      await Promise.all([loadProduits(), loadPublications()]);
     } catch (err) {
       setError(err.message || 'Erreur lors de l\u2019enregistrement du produit');
     } finally {
@@ -283,6 +334,70 @@ export default function ProduitsPage() {
           </div>
 
           <div className="produits-form-block produits-form-block-full">
+            <div className="produits-block-title">Boutique en ligne</div>
+
+            {boutique ? (
+              <div className="produits-boutique-bloc">
+                <label className="produits-boutique-publier">
+                  <input
+                    type="checkbox"
+                    checked={form.publie}
+                    onChange={(e) => setForm((prev) => ({ ...prev, publie: e.target.checked }))}
+                  />
+                  Afficher ce produit dans ma boutique en ligne
+                </label>
+
+                {form.publie && (
+                  <>
+                    <div className="produits-boutique-prix">
+                      <div className="form-group">
+                        <label>Prix public en boutique (optionnel)</label>
+                        <input
+                          type="number"
+                          name="prixBoutique"
+                          min="0"
+                          placeholder={form.prixUnitaire ? `Par défaut : ${formatGNF(form.prixUnitaire)}` : 'Par défaut : prix unitaire'}
+                          value={form.prixBoutique}
+                          onChange={handleChange}
+                        />
+                      </div>
+                      <div className="form-group">
+                        <label>Prix avant promo, affiché barré (optionnel)</label>
+                        <input
+                          type="number"
+                          name="prixAvantPromo"
+                          min="0"
+                          placeholder="Laissez vide s'il n'y a pas de promo"
+                          value={form.prixAvantPromo}
+                          onChange={handleChange}
+                        />
+                      </div>
+                    </div>
+                    {(() => {
+                      const affiche = Number(form.prixBoutique || form.prixUnitaire || 0);
+                      const barre = Number(form.prixAvantPromo || 0);
+                      if (!affiche) return null;
+                      const remise = barre > affiche ? Math.round((1 - affiche / barre) * 100) : 0;
+                      return (
+                        <p className="produits-boutique-apercu">
+                          Affiché en boutique :{' '}
+                          {remise > 0 && <><s>{formatGNF(barre)}</s>{' '}</>}
+                          {formatGNF(affiche)}
+                          {remise > 0 && <strong> −{remise} %</strong>}
+                        </p>
+                      );
+                    })()}
+                  </>
+                )}
+              </div>
+            ) : (
+              <p className="produits-boutique-apercu">
+                Vous n'avez pas encore de boutique en ligne. Créez-la depuis la page <strong>Ma boutique</strong> pour y vendre vos produits.
+              </p>
+            )}
+          </div>
+
+          <div className="produits-form-block produits-form-block-full">
             <div className="produits-block-title">Photos du produit</div>
 
             <PhotosProduit
@@ -379,7 +494,10 @@ export default function ProduitsPage() {
                         )}
                       </td>
                       <td>{produit.reference || '-'}</td>
-                      <td>{produit.nom || '-'}</td>
+                      <td>
+                        {produit.nom || '-'}
+                        {publications[produit.id] && <span className="produits-badge-en-ligne" title="Publié dans la boutique en ligne">En ligne</span>}
+                      </td>
                       <td>{formatGNF(produit.prixUnitaire)}</td>
                       <td>{produit.stock ?? 0}</td>
                       <td>{formatDate(produit.created_at)}</td>

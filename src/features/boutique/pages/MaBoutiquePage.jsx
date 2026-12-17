@@ -833,6 +833,12 @@ export default function MaBoutiquePage() {
               </div>
             </div>
 
+            <p className="boutique-produits-aide">
+              Cliquez sur <strong>« Publier »</strong> pour afficher un produit dans votre boutique en ligne.
+              Une fois publié, vous pouvez fixer son <strong>prix public</strong> et un <strong>prix avant promo</strong> (affiché barré).
+              Astuce : vous pouvez aussi le faire directement depuis la page <strong>Produits</strong>, en créant ou modifiant un produit.
+            </p>
+
             {tousLesProduits.length === 0 ? (
               <p>Aucun produit dans votre catalogue. Ajoutez des produits d'abord.</p>
             ) : (
@@ -864,12 +870,15 @@ export default function MaBoutiquePage() {
                             {new Intl.NumberFormat('fr-FR').format(produit.prixUnitaire)} GNF · Stock : {produit.stock}
                           </p>
                         </div>
-                        <div
-                          className={`boutique-produit-check${actif ? ' active' : ''}`}
-                          style={actif ? { background: couleurActive } : {}}
+                        <span
+                          className={`boutique-publier-btn${actif ? ' publie' : ''}`}
+                          style={actif ? { background: couleurActive, borderColor: couleurActive } : { color: couleurActive, borderColor: couleurActive }}
+                          role="button"
+                          aria-pressed={actif}
+                          title={actif ? 'Retirer de la boutique' : 'Publier dans la boutique'}
                         >
-                          {actif && <span className="boutique-produit-check-icon">✓</span>}
-                        </div>
+                          {isLoading ? '…' : actif ? 'Publié ✓' : '+ Publier'}
+                        </span>
                       </div>
                       {actif && (
                         <>
