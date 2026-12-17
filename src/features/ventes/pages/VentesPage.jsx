@@ -1,4 +1,5 @@
 ﻿import { useEffect, useMemo, useState } from 'react';
+import { useOutletContext } from 'react-router-dom';
 import { AlertTriangle, Search } from 'lucide-react';
 import Pagination from '../../../components/Pagination';
 import { usePagination } from '../../../hooks/usePagination';
@@ -104,6 +105,10 @@ function groupSales(rows = []) {
 }
 
 export default function VentesPage() {
+  // Rôle de l'utilisateur : certaines actions sont réservées au propriétaire et aux admins
+  const { profile } = useOutletContext() || {};
+  const role = String(profile?.role || '').toLowerCase();
+  const estResponsable = role === 'owner' || role === 'admin' || profile?.role_plateforme === 'super_admin';
   const [produits, setProduits] = useState([]);
   const [ventes, setVentes] = useState([]);
   const [form, setForm] = useState(initialForm);
@@ -956,13 +961,15 @@ export default function VentesPage() {
                           >
                             Modifier
                           </button>
-                          <button
-                            type="button"
-                            className="table-action-btn delete"
-                            onClick={() => openDeleteModal(vente)}
-                          >
-                            Supprimer
-                          </button>
+                          {estResponsable && (
+                            <button
+                              type="button"
+                              className="table-action-btn delete"
+                              onClick={() => openDeleteModal(vente)}
+                            >
+                              Supprimer
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1067,13 +1074,15 @@ export default function VentesPage() {
                         Modifier
                       </button>
 
-                      <button
-                        type="button"
-                        className="table-action-btn delete"
-                        onClick={() => openDeleteModal(vente)}
-                      >
-                        Supprimer
-                      </button>
+                      {estResponsable && (
+                        <button
+                          type="button"
+                          className="table-action-btn delete"
+                          onClick={() => openDeleteModal(vente)}
+                        >
+                          Supprimer
+                        </button>
+                      )}
                     </div>
                   </article>
                 );

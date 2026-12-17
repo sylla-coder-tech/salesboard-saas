@@ -17,13 +17,13 @@ const menuItems = [
   {
     label: 'Produits',
     path: '/produits',
-    roles: ['owner', 'admin', 'vendeur'],
+    roles: ['owner', 'admin', 'vendeur', 'lecteur'],
     isEnabled: () => true,
   },
   {
     label: 'Stock',
     path: '/stock',
-    roles: ['owner', 'admin', 'vendeur'],
+    roles: ['owner', 'admin', 'vendeur', 'lecteur'],
     isEnabled: () => true,
   },
   {
@@ -59,7 +59,7 @@ const menuItems = [
   {
     label: 'Rapports',
     path: '/rapports',
-    roles: ['owner', 'admin', 'comptable'],
+    roles: ['owner', 'admin', 'comptable', 'lecteur'],
     isEnabled: (entreprise) => Boolean(entreprise?.rapports_avances_actifs),
   },
   {
