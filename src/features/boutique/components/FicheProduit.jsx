@@ -22,13 +22,13 @@ const IconLien = (p) => <Svg {...p}><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 
 const IconCamion = (p) => <Svg {...p}><path d="M1 3h15v13H1zM16 8h4l3 3v5h-7z" /><circle cx="5.5" cy="18.5" r="2.5" /><circle cx="18.5" cy="18.5" r="2.5" /></Svg>;
 
 /* Nom de fichier lisible : "montre-pour-homme-674-gd-wh-s.jpg" */
-function nomFichier(produit, url) {
+function nomFichier(produit, url, numero = 1) {
   const base = `${produit.nom || 'produit'}-${produit.reference || ''}`
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const correspondance = url.split('?')[0].match(/\.(jpe?g|png|webp|gif|avif)$/i);
   const ext = correspondance ? correspondance[1].toLowerCase() : 'jpg';
-  return `${base || 'produit'}.${ext}`;
+  return `${base || 'produit'}${numero > 1 ? `-${numero}` : ''}.${ext}`;
 }
 
 /**
@@ -53,6 +53,16 @@ export default function FicheProduit({
   const [telechargement, setTelechargement] = useState(false);
   const [lienCopie, setLienCopie] = useState(false);
   const [imageChargee, setImageChargee] = useState(false);
+  const [indexPhoto, setIndexPhoto] = useState(0);
+  const [debutToucher, setDebutToucher] = useState(null);
+
+  /* Photos : principale puis supplémentaires */
+  const photos = useMemo(
+    () => [produit.image_url, ...(produit.images || [])].filter(Boolean),
+    [produit.image_url, produit.images]
+  );
+  const plusieursPhotos = photos.length > 1;
+  const photoActuelle = photos[indexPhoto] || photos[0] || null;
 
   const stock = Number(produit.stock || 0);
   const enStock = stock > 0;
@@ -81,6 +91,32 @@ export default function FicheProduit({
     setZoom(null);
     setImageChargee(false);
     setLienCopie(false);
+    setIndexPhoto(0);
+  }
+
+  function changerPhoto(sens) {
+    if (!plusieursPhotos) return;
+    setIndexPhoto((i) => (i + sens + photos.length) % photos.length);
+    setImageChargee(false);
+    setZoom(null);
+  }
+
+  function choisirPhoto(i) {
+    if (i === indexPhoto) return;
+    setIndexPhoto(i);
+    setImageChargee(false);
+    setZoom(null);
+  }
+
+  /* Glisser le doigt sur la photo (mobile) */
+  function finToucher(e) {
+    if (debutToucher === null) return;
+    const dx = e.changedTouches[0].clientX - debutToucher;
+    setDebutToucher(null);
+    if (Math.abs(dx) < 40) return;
+    if (plusieursPhotos) changerPhoto(dx < 0 ? 1 : -1);
+    else if (dx < 0 && suivant) onChoisir(suivant);
+    else if (dx > 0 && precedent) onChoisir(precedent);
   }
 
   /* Clavier : Échap ferme, ← → changent de produit */
@@ -88,12 +124,15 @@ export default function FicheProduit({
     if (e.key === 'Escape') {
       if (pleinEcran) setPleinEcran(false);
       else onFermer();
-    } else if (e.key === 'ArrowLeft' && precedent && !pleinEcran) {
-      onChoisir(precedent);
-    } else if (e.key === 'ArrowRight' && suivant && !pleinEcran) {
-      onChoisir(suivant);
+    } else if (e.key === 'ArrowLeft') {
+      if (plusieursPhotos) changerPhoto(-1);
+      else if (precedent && !pleinEcran) onChoisir(precedent);
+    } else if (e.key === 'ArrowRight') {
+      if (plusieursPhotos) changerPhoto(1);
+      else if (suivant && !pleinEcran) onChoisir(suivant);
     }
-  }, [pleinEcran, precedent, suivant, onFermer, onChoisir]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pleinEcran, precedent, suivant, onFermer, onChoisir, plusieursPhotos, photos.length]);
 
   useEffect(() => {
     document.addEventListener('keydown', gererClavier);
@@ -117,23 +156,23 @@ export default function FicheProduit({
   }
 
   async function telechargerImage() {
-    if (!produit.image_url || telechargement) return;
+    if (!photoActuelle || telechargement) return;
     setTelechargement(true);
     try {
-      const reponse = await fetch(produit.image_url, { mode: 'cors' });
+      const reponse = await fetch(photoActuelle, { mode: 'cors' });
       if (!reponse.ok) throw new Error('téléchargement impossible');
       const blob = await reponse.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = nomFichier(produit, produit.image_url);
+      a.download = nomFichier(produit, photoActuelle, indexPhoto + 1);
       document.body.appendChild(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch {
       // Repli : ouvre l'image dans un nouvel onglet (appui long → enregistrer)
-      window.open(produit.image_url, '_blank', 'noopener');
+      window.open(photoActuelle, '_blank', 'noopener');
     } finally {
       setTelechargement(false);
     }
@@ -172,16 +211,18 @@ export default function FicheProduit({
           <div className="fiche-galerie">
             <div
               className={`fiche-image-cadre ${zoom ? 'zoom' : ''}`}
-              onMouseMove={produit.image_url ? suivreSouris : undefined}
+              onMouseMove={photoActuelle ? suivreSouris : undefined}
               onMouseLeave={() => setZoom(null)}
-              onClick={() => produit.image_url && setPleinEcran(true)}
+              onClick={() => photoActuelle && setPleinEcran(true)}
+              onTouchStart={(e) => setDebutToucher(e.touches[0].clientX)}
+              onTouchEnd={finToucher}
             >
-              {produit.image_url ? (
+              {photoActuelle ? (
                 <>
                   {!imageChargee && <div className="fiche-image-squelette" />}
                   <img
-                    key={produit.id}
-                    src={produit.image_url}
+                    key={photoActuelle}
+                    src={photoActuelle}
                     alt={produit.nom}
                     className="fiche-image"
                     onLoad={() => setImageChargee(true)}
@@ -194,27 +235,56 @@ export default function FicheProduit({
                 </div>
               )}
 
-              {precedent && (
-                <button type="button" className="fiche-nav gauche" aria-label="Produit précédent"
-                  onClick={(e) => { e.stopPropagation(); onChoisir(precedent); }}>
-                  <IconPrecedent />
-                </button>
-              )}
-              {suivant && (
-                <button type="button" className="fiche-nav droite" aria-label="Produit suivant"
-                  onClick={(e) => { e.stopPropagation(); onChoisir(suivant); }}>
-                  <IconSuivant />
-                </button>
+              {plusieursPhotos ? (
+                <>
+                  <button type="button" className="fiche-nav gauche" aria-label="Photo précédente"
+                    onClick={(e) => { e.stopPropagation(); changerPhoto(-1); }}>
+                    <IconPrecedent />
+                  </button>
+                  <button type="button" className="fiche-nav droite" aria-label="Photo suivante"
+                    onClick={(e) => { e.stopPropagation(); changerPhoto(1); }}>
+                    <IconSuivant />
+                  </button>
+                  <span className="fiche-compteur">{indexPhoto + 1} / {photos.length}</span>
+                </>
+              ) : (
+                <>
+                  {precedent && (
+                    <button type="button" className="fiche-nav gauche" aria-label="Produit précédent"
+                      onClick={(e) => { e.stopPropagation(); onChoisir(precedent); }}>
+                      <IconPrecedent />
+                    </button>
+                  )}
+                  {suivant && (
+                    <button type="button" className="fiche-nav droite" aria-label="Produit suivant"
+                      onClick={(e) => { e.stopPropagation(); onChoisir(suivant); }}>
+                      <IconSuivant />
+                    </button>
+                  )}
+                </>
               )}
             </div>
 
-            {produit.image_url && (
+            {plusieursPhotos && (
+              <div className="fiche-miniatures">
+                {photos.map((url, i) => (
+                  <button key={url} type="button" aria-label={`Photo ${i + 1}`}
+                    className={`fiche-miniature ${i === indexPhoto ? 'active' : ''}`}
+                    style={i === indexPhoto ? { borderColor: couleur } : undefined}
+                    onClick={() => choisirPhoto(i)}>
+                    <img src={url} alt="" loading="lazy" />
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {photoActuelle && (
               <div className="fiche-image-actions">
                 <button type="button" className="fiche-btn-secondaire" onClick={() => setPleinEcran(true)}>
                   <IconAgrandir size={16} /> Agrandir
                 </button>
                 <button type="button" className="fiche-btn-secondaire" onClick={telechargerImage} disabled={telechargement}>
-                  <IconDownload size={16} /> {telechargement ? 'Téléchargement…' : <>Télécharger<span className="fiche-masque-mobile"> la photo</span></>}
+                  <IconDownload size={16} /> {telechargement ? 'Téléchargement…' : <span>Télécharger<span className="fiche-masque-mobile"> la photo</span></span>}
                 </button>
               </div>
             )}
@@ -222,6 +292,16 @@ export default function FicheProduit({
 
           {/* ════ Informations ════ */}
           <div className="fiche-infos">
+            {(precedent || suivant) && (
+              <div className="fiche-produits-nav">
+                <button type="button" onClick={() => precedent && onChoisir(precedent)} disabled={!precedent}>
+                  <IconPrecedent size={14} /> Produit précédent
+                </button>
+                <button type="button" onClick={() => suivant && onChoisir(suivant)} disabled={!suivant}>
+                  Produit suivant <IconSuivant size={14} />
+                </button>
+              </div>
+            )}
             <p className="fiche-boutique">{boutique?.nom_boutique}</p>
             <h2 className="fiche-nom">{produit.nom}</h2>
             {produit.reference && <p className="fiche-ref">Réf : {produit.reference}</p>}
@@ -311,7 +391,21 @@ export default function FicheProduit({
       {/* ════ Plein écran ════ */}
       {pleinEcran && (
         <div className="fiche-plein-ecran" onClick={(e) => { e.stopPropagation(); setPleinEcran(false); }}>
-          <img src={produit.image_url} alt={produit.nom} onClick={(e) => e.stopPropagation()} />
+          <img src={photoActuelle} alt={produit.nom} onClick={(e) => e.stopPropagation()}
+            onTouchStart={(e) => setDebutToucher(e.touches[0].clientX)} onTouchEnd={finToucher} />
+          {plusieursPhotos && (
+            <>
+              <span className="fiche-plein-ecran-compteur">{indexPhoto + 1} / {photos.length}</span>
+              <button type="button" className="fiche-plein-ecran-nav gauche" aria-label="Photo précédente"
+                onClick={(e) => { e.stopPropagation(); changerPhoto(-1); }}>
+                <IconPrecedent />
+              </button>
+              <button type="button" className="fiche-plein-ecran-nav droite" aria-label="Photo suivante"
+                onClick={(e) => { e.stopPropagation(); changerPhoto(1); }}>
+                <IconSuivant />
+              </button>
+            </>
+          )}
           <div className="fiche-plein-ecran-actions" onClick={(e) => e.stopPropagation()}>
             <button type="button" onClick={telechargerImage} disabled={telechargement}>
               <IconDownload size={16} /> {telechargement ? 'Téléchargement…' : 'Télécharger'}

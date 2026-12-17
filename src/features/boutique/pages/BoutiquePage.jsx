@@ -419,7 +419,21 @@ export default function BoutiquePage() {
                         loading="lazy"
                         decoding="async"
                       />
-                    ) : (
+                    ) : null}
+                    {produit.image_url && produit.images?.length > 0 && (
+                      <>
+                        <img
+                          src={produit.images[0]}
+                          alt=""
+                          aria-hidden="true"
+                          className="boutique-card-img-survol"
+                          loading="lazy"
+                          decoding="async"
+                        />
+                        <span className="boutique-badge-photos">{produit.images.length + 1} photos</span>
+                      </>
+                    )}
+                    {!produit.image_url && (
                       <div
                         className="boutique-card-img-placeholder"
                         style={{ background: `${couleur}18` }}
