@@ -14,6 +14,7 @@ import {
   IconX,
 } from '../components/BoutiqueIcons';
 import { useBoutiqueOGMeta } from '../../../hooks/useBoutiqueOGMeta';
+import FicheProduit from '../components/FicheProduit';
 
 function formatGNF(value) {
   return new Intl.NumberFormat('fr-FR').format(Number(value || 0)) + ' GNF';
@@ -38,7 +39,9 @@ export default function BoutiquePage() {
 
   /* ── Modal détail produit ── */
   const [detailProduit, setDetailProduit] = useState(null);
-  const [detailQte, setDetailQte] = useState(1);
+
+  /* ── Confirmation « Ajouté au panier » ── */
+  const [toastAjout, setToastAjout] = useState(null);
 
   /* ── Modal commande ── */
   const [showForm, setShowForm] = useState(false);
@@ -202,13 +205,24 @@ export default function BoutiquePage() {
   /* ── Ouvrir modal détail ── */
   function ouvrirDetail(produit) {
     setDetailProduit(produit);
-    setDetailQte(panier[produit.id] || 1);
   }
 
-  function ajouterDepuisDetail() {
+  /* Fiche produit : la quantité choisie devient la quantité du panier */
+  function ajouterDepuisFiche(qte) {
     if (!detailProduit) return;
-    ajouterAuPanier(detailProduit.id, detailQte - (panier[detailProduit.id] || 0));
+    const produit = detailProduit;
+    setPanier((prev) => ({ ...prev, [produit.id]: qte }));
     setDetailProduit(null);
+    setToastAjout(`${produit.nom} ajouté au panier ✓`);
+    setTimeout(() => setToastAjout(null), 2500);
+  }
+
+  function commanderMaintenant(qte) {
+    if (!detailProduit) return;
+    const produit = detailProduit;
+    setPanier((prev) => ({ ...prev, [produit.id]: qte }));
+    setDetailProduit(null);
+    setShowForm(true);
   }
 
   /* ────────────────────────────────────
@@ -402,6 +416,8 @@ export default function BoutiquePage() {
                         src={produit.image_url}
                         alt={produit.nom}
                         className="boutique-card-img"
+                        loading="lazy"
+                        decoding="async"
                       />
                     ) : (
                       <div
@@ -532,97 +548,23 @@ export default function BoutiquePage() {
       </div>
 
       {/* ════════════════════════════════
-          MODAL DÉTAIL PRODUIT
+          FICHE PRODUIT
       ════════════════════════════════ */}
       {detailProduit && (
-        <div
-          className="boutique-detail-overlay"
-          onClick={() => setDetailProduit(null)}
-        >
-          <div
-            className="boutique-detail-modal"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Image */}
-            {detailProduit.image_url ? (
-              <img
-                src={detailProduit.image_url}
-                alt={detailProduit.nom}
-                className="boutique-detail-img"
-              />
-            ) : (
-              <div
-                className="boutique-detail-img-placeholder"
-                style={{ background: `${couleur}18` }}
-              >
-                <IconBox size={52} style={{ opacity: 0.35 }} />
-              </div>
-            )}
-
-            <div className="boutique-detail-body">
-              <div className="boutique-detail-header">
-                <h2 className="boutique-detail-nom">{detailProduit.nom}</h2>
-                <button
-                  className="boutique-detail-close"
-                  onClick={() => setDetailProduit(null)}
-                  type="button"
-                >
-                  ✕
-                </button>
-              </div>
-
-              <p className="boutique-detail-ref">Réf : {detailProduit.reference}</p>
-
-              <p className="boutique-detail-prix" style={{ color: couleur }}>
-                {formatGNF(detailProduit.prixUnitaire)}
-              </p>
-
-              <div className="boutique-detail-stock-row">
-                <span
-                  className={`boutique-detail-stock-pill ${Number(detailProduit.stock) > 0 ? 'en-stock' : 'rupture'}`}
-                >
-                  {Number(detailProduit.stock) > 0
-                    ? `✓ En stock — ${detailProduit.stock} disponible${detailProduit.stock > 1 ? 's' : ''}`
-                    : '✗ Rupture de stock'}
-                </span>
-              </div>
-
-              {/* Actions */}
-              {Number(detailProduit.stock) > 0 && (
-                <div className="boutique-detail-actions">
-                  <div className="boutique-detail-qte">
-                    <button
-                      className="boutique-qte-btn"
-                      onClick={() => setDetailQte((q) => Math.max(1, q - 1))}
-                      type="button"
-                    >
-                      −
-                    </button>
-                    <span className="boutique-qte-val">{detailQte}</span>
-                    <button
-                      className="boutique-qte-btn"
-                      style={{ background: couleur, color: '#fff' }}
-                      onClick={() => setDetailQte((q) => Math.min(detailProduit.stock, q + 1))}
-                      disabled={detailQte >= detailProduit.stock}
-                      type="button"
-                    >
-                      +
-                    </button>
-                  </div>
-                  <button
-                    className="boutique-detail-add-btn"
-                    style={{ background: couleur }}
-                    onClick={ajouterDepuisDetail}
-                    type="button"
-                  >
-                    + Ajouter au panier — {formatGNF(detailQte * detailProduit.prixUnitaire)}
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+        <FicheProduit
+          produit={detailProduit}
+          produits={produitsFiltres}
+          boutique={boutique}
+          couleur={couleur}
+          quantiteDansPanier={panier[detailProduit.id] || 0}
+          onFermer={() => setDetailProduit(null)}
+          onAjouter={ajouterDepuisFiche}
+          onCommanderMaintenant={commanderMaintenant}
+          onChoisir={setDetailProduit}
+        />
       )}
+
+      {toastAjout && <div className="boutique-toast-ajout" role="status">{toastAjout}</div>}
 
       {/* ════════════════════════════════
           MODAL FORMULAIRE COMMANDE
