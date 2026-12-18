@@ -1,7 +1,9 @@
-﻿import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ResponsiveContainer,
-  LineChart,
+  ComposedChart,
+  BarChart,
+  Bar,
   Line,
   CartesianGrid,
   XAxis,
@@ -9,11 +11,25 @@ import {
   Tooltip,
   Legend,
 } from 'recharts';
+import {
+  TrendingUp,
+  TrendingDown,
+  Minus,
+  Trophy,
+  Star,
+  Percent,
+  ShoppingBasket,
+} from 'lucide-react';
 import { getRapportGlobal } from '../services/rapportsService';
 import { useAuthContextData } from '../../auth/services/useAuthContext';
 
 function formatGNF(value) {
   return new Intl.NumberFormat('fr-FR').format(Number(value || 0)) + ' GNF';
+}
+
+const compact = new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 });
+function formatCompact(value) {
+  return compact.format(Number(value || 0));
 }
 
 function formatDate(value) {
@@ -28,36 +44,99 @@ function formatStatut(statut) {
   return statut || '-';
 }
 
+function isoJour(date) {
+  const d = new Date(date);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 const periodOptions = [
   { value: 'today', label: "Aujourd'hui" },
   { value: '7days', label: '7 derniers jours' },
   { value: '30days', label: '30 derniers jours' },
+  { value: 'month', label: 'Ce mois' },
+  { value: 'lastmonth', label: 'Mois dernier' },
   { value: 'year', label: 'Cette année' },
+  { value: 'custom', label: 'Dates personnalisées' },
 ];
+
+function libellePeriode(rapport) {
+  if (!rapport) return '-';
+  if (rapport.period === 'custom') return `Du ${formatDate(rapport.start)} au ${formatDate(rapport.end)}`;
+  return periodOptions.find((item) => item.value === rapport.period)?.label || '-';
+}
+
+const COULEURS = { ventes: '#2563eb', depenses: '#f97316', benefice: '#15803d' };
+
+/* Badge d'évolution ; pour les dépenses, une hausse est mauvaise */
+function Tendance({ valeur, inverse = false }) {
+  if (valeur === null || valeur === undefined) {
+    return <span className="rpt-trend neutre">Nouveau</span>;
+  }
+  if (valeur === 0) {
+    return (
+      <span className="rpt-trend neutre">
+        <Minus size={14} aria-hidden="true" /> Stable
+      </span>
+    );
+  }
+  const hausse = valeur > 0;
+  const bon = inverse ? !hausse : hausse;
+  const Icone = hausse ? TrendingUp : TrendingDown;
+  return (
+    <span className={`rpt-trend ${bon ? 'bon' : 'mauvais'}`}>
+      <Icone size={14} aria-hidden="true" /> {hausse ? '+' : ''}
+      {valeur} %
+    </span>
+  );
+}
+
+function InfoBulle({ active, payload, label }) {
+  if (!active || !payload?.length) return null;
+  return (
+    <div className="rpt-tooltip">
+      <strong>{label}</strong>
+      {payload.map((item) => (
+        <div key={item.dataKey} className="rpt-tooltip-row">
+          <span className="rpt-dot" style={{ background: item.color }} />
+          <span>{item.name}</span>
+          <b>{formatGNF(item.value)}</b>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export default function RapportsPage() {
   const { entreprise } = useAuthContextData();
   const [period, setPeriod] = useState('30days');
+  const [debut, setDebut] = useState(() => isoJour(Date.now() - 29 * 86400000));
+  const [fin, setFin] = useState(() => isoJour(Date.now()));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [rapport, setRapport] = useState(null);
-
-  async function loadRapport(selectedPeriod) {
-    try {
-      setLoading(true);
-      setError('');
-      const data = await getRapportGlobal(selectedPeriod);
-      setRapport(data);
-    } catch (err) {
-      setError(err.message || 'Erreur lors du chargement du rapport');
-    } finally {
-      setLoading(false);
-    }
-  }
+  const requete = useRef(0);
 
   useEffect(() => {
-    loadRapport(period);
-  }, [period]);
+    if (period === 'custom' && (!debut || !fin)) return undefined;
+    const id = ++requete.current;
+    let annule = false;
+
+    (async () => {
+      try {
+        setLoading(true);
+        setError('');
+        const data = await getRapportGlobal(period, debut, fin);
+        // On ignore une réponse arrivée après un changement de période
+        if (!annule && id === requete.current) setRapport(data);
+      } catch (err) {
+        if (!annule) setError(err.message || 'Erreur lors du chargement du rapport');
+      } finally {
+        if (!annule && id === requete.current) setLoading(false);
+      }
+    })();
+
+    return () => { annule = true; };
+  }, [period, debut, fin]);
 
   function handlePrint() {
     window.print();
@@ -68,7 +147,7 @@ export default function RapportsPage() {
 
     const rows = [
       ['Entreprise', entreprise?.nom || 'Entreprise'],
-      ['Période', periodOptions.find((item) => item.value === rapport.period)?.label || '-'],
+      ['Période', libellePeriode(rapport)],
       ['Début', new Date(rapport.start).toLocaleDateString('fr-FR')],
       ['Fin', new Date(rapport.end).toLocaleDateString('fr-FR')],
       ['', ''],
@@ -86,6 +165,19 @@ export default function RapportsPage() {
       ['Nombre de ventes', rapport.stats.nombreVentes],
       ['Nombre de dépenses', rapport.stats.nombreDepenses],
       ['Nombre de crédits', rapport.stats.nombreCredits],
+      ['Panier moyen', rapport.pointsCles.panierMoyen],
+      ['Marge moyenne (%)', rapport.pointsCles.margeMoyenne ?? '-'],
+      ['', ''],
+      ['COMPARAISON', `Période précédente : du ${formatDate(rapport.prevStart)} au ${formatDate(rapport.prevEnd)}`],
+      ['Indicateur', 'Période', 'Période précédente', 'Évolution (%)'],
+      ['Chiffre d’affaires', rapport.stats.chiffreAffaires, rapport.precedent.chiffreAffaires, rapport.variations.chiffreAffaires ?? '-'],
+      ['Bénéfice net des ventes', rapport.stats.beneficeNetVentes, rapport.precedent.beneficeNetVentes, rapport.variations.beneficeNetVentes ?? '-'],
+      ['Nombre de ventes', rapport.stats.nombreVentes, rapport.precedent.nombreVentes, rapport.variations.nombreVentes ?? '-'],
+      ['Total dépenses', rapport.stats.totalDepenses, rapport.precedent.totalDepenses, rapport.variations.totalDepenses ?? '-'],
+      ['', ''],
+      ['ÉVOLUTION', '', '', ''],
+      [rapport.pointsCles.parMois ? 'Mois' : 'Jour', 'Ventes', 'Dépenses', 'Bénéfice net'],
+      ...rapport.series.map((p) => [p.jour, p.ventes, p.depenses, p.benefice]),
       ['', ''],
       ['TOP PRODUITS', '', '', '', '', ''],
       ['Produit', 'Référence', 'Nombre de ventes', 'Chiffre d’affaires', 'Coût total', 'Bénéfice généré'],
@@ -140,19 +232,47 @@ export default function RapportsPage() {
     URL.revokeObjectURL(url);
   }
 
+  const r = rapport;
+  const top5 = r
+    ? [...r.topProduits].sort((a, b) => b.chiffre_affaires - a.chiffre_affaires).slice(0, 5)
+      .map((p) => ({ ...p, court: p.nom.length > 20 ? `${p.nom.slice(0, 19)}…` : p.nom }))
+    : [];
+  const auMoinsUneDonnee = r ? r.series.some((p) => p.ventes || p.depenses || p.benefice) : false;
+
+  const principaux = r ? [
+    { cle: 'chiffreAffaires', label: 'Chiffre d’affaires', valeur: formatGNF(r.stats.chiffreAffaires), prec: formatGNF(r.precedent.chiffreAffaires) },
+    { cle: 'beneficeNetVentes', label: 'Bénéfice net des ventes', valeur: formatGNF(r.stats.beneficeNetVentes), prec: formatGNF(r.precedent.beneficeNetVentes) },
+    { cle: 'nombreVentes', label: 'Nombre de ventes', valeur: r.stats.nombreVentes, prec: r.precedent.nombreVentes },
+    { cle: 'totalDepenses', label: 'Total dépenses', valeur: formatGNF(r.stats.totalDepenses), prec: formatGNF(r.precedent.totalDepenses), inverse: true },
+  ] : [];
+
+  const secondaires = r ? [
+    { label: 'Ventes encaissées', valeur: formatGNF(r.stats.ventesEncaissees) },
+    { label: 'Coût total des ventes', valeur: formatGNF(r.stats.coutTotalVentes) },
+    { label: 'Caisse nette', valeur: formatGNF(r.stats.caisseNette), meta: 'Bénéfice + remboursements − dépenses' },
+    { label: 'Crédits en cours', valeur: formatGNF(r.stats.creditsEnCours), meta: `${r.stats.nombreCredits} crédit(s) sur la période` },
+    { label: 'Remboursements', valeur: formatGNF(r.stats.totalRemboursements) },
+    { label: 'Frais de livraison', valeur: formatGNF(r.stats.totalLivraison) },
+  ] : [];
+
   return (
     <>
       <section className="page-card no-print">
         <div className="section-head reports-head-mobile">
           <div>
             <h2>Rapports</h2>
-            <p>Analyse synthétique des performances de votre entreprise par période.</p>
+            <p>
+              {r
+                ? <>{r.period === 'custom' ? 'Dates personnalisées' : libellePeriode(r)} · du {formatDate(r.start)} au {formatDate(r.end)}, comparé au {formatDate(r.prevStart)} – {formatDate(r.prevEnd)}</>
+                : 'Analyse synthétique des performances de votre entreprise par période.'}
+            </p>
           </div>
 
           <div className="report-actions-wrap">
             <div className="report-filter-box">
-              <label>Période</label>
+              <label htmlFor="rapport-periode">Période</label>
               <select
+                id="rapport-periode"
                 value={period}
                 onChange={(e) => setPeriod(e.target.value)}
                 className="report-select"
@@ -165,10 +285,26 @@ export default function RapportsPage() {
               </select>
             </div>
 
+            {period === 'custom' ? (
+              <div className="rpt-dates">
+                <div className="report-filter-box rpt-date-box">
+                  <label htmlFor="rapport-debut">Du</label>
+                  <input id="rapport-debut" type="date" className="report-select" value={debut}
+                    max={fin || undefined} onChange={(e) => setDebut(e.target.value)} />
+                </div>
+                <div className="report-filter-box rpt-date-box">
+                  <label htmlFor="rapport-fin">Au</label>
+                  <input id="rapport-fin" type="date" className="report-select" value={fin}
+                    min={debut || undefined} onChange={(e) => setFin(e.target.value)} />
+                </div>
+              </div>
+            ) : null}
+
             <button
               className="secondary-outline-btn report-export-btn"
               type="button"
               onClick={exportRapportCSV}
+              disabled={!r}
             >
               Export CSV
             </button>
@@ -177,209 +313,153 @@ export default function RapportsPage() {
               className="primary-btn report-print-btn"
               type="button"
               onClick={handlePrint}
+              disabled={!r}
             >
               Imprimer le rapport
             </button>
           </div>
         </div>
 
-        {loading ? <p>Chargement du rapport...</p> : null}
+        {loading ? <p className="rpt-loading">{r ? 'Mise à jour du rapport…' : 'Chargement du rapport...'}</p> : null}
         {error ? <p className="error-text">{error}</p> : null}
       </section>
 
-      {!loading && !error && rapport ? (
-        <>
+      {r ? (
+        <div className={loading ? 'rpt-body rpt-busy' : 'rpt-body'}>
           <section className="page-card report-print-header print-only">
             <h1>{entreprise?.nom || 'Entreprise'}</h1>
+            <p>Rapport : {libellePeriode(r)}</p>
             <p>
-              Rapport :{' '}
-              {periodOptions.find((item) => item.value === rapport.period)?.label || '-'}
-            </p>
-            <p>
-              Période du {new Date(rapport.start).toLocaleDateString('fr-FR')} au{' '}
-              {new Date(rapport.end).toLocaleDateString('fr-FR')}
+              Période du {formatDate(r.start)} au {formatDate(r.end)} (comparée au{' '}
+              {formatDate(r.prevStart)} – {formatDate(r.prevEnd)})
             </p>
           </section>
 
-          <section className="kpi-grid">
-            <article className="kpi-card">
-              <div className="kpi-label">Chiffre d’affaires</div>
-              <div className="kpi-value">{formatGNF(rapport.stats.chiffreAffaires)}</div>
-              <div className="kpi-meta">Total des articles vendus sur la période</div>
+          <section className="rpt-kpi-main">
+            {principaux.map((k) => (
+              <article key={k.cle} className="kpi-card rpt-kpi">
+                <div className="kpi-label">{k.label}</div>
+                <div className="kpi-value">{k.valeur}</div>
+                <div className="rpt-kpi-foot">
+                  <Tendance valeur={r.variations[k.cle]} inverse={k.inverse} />
+                  <span>avant : {k.prec}</span>
+                </div>
+              </article>
+            ))}
+          </section>
+
+          <section className="rpt-kpi-small">
+            {secondaires.map((k) => (
+              <article key={k.label} className="rpt-mini">
+                <span>{k.label}</span>
+                <strong>{k.valeur}</strong>
+                {k.meta ? <small>{k.meta}</small> : null}
+              </article>
+            ))}
+          </section>
+
+          <section className="rpt-grid">
+            <article className="page-card rpt-chart-card">
+              <div className="rpt-card-head">
+                <h3>Ventes, dépenses et bénéfice</h3>
+                <p>{r.pointsCles.parMois ? 'Par mois' : 'Par jour'}, en GNF</p>
+              </div>
+              {auMoinsUneDonnee ? (
+                <div className="rpt-chart">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <ComposedChart data={r.series} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                      <CartesianGrid vertical={false} stroke="#eef2f7" />
+                      <XAxis dataKey="jour" tickLine={false} axisLine={false} fontSize={12}
+                        minTickGap={12} tick={{ fill: '#667085' }} />
+                      <YAxis tickFormatter={formatCompact} tickLine={false} axisLine={false}
+                        width={52} fontSize={12} tick={{ fill: '#667085' }} />
+                      <Tooltip content={<InfoBulle />} cursor={{ fill: 'rgba(37, 99, 235, 0.06)' }} />
+                      <Legend iconType="circle" wrapperStyle={{ fontSize: 13 }}
+                        itemSorter={(item) => ['Ventes', 'Dépenses', 'Bénéfice net'].indexOf(item.value)} />
+                      <Bar dataKey="ventes" name="Ventes" fill={COULEURS.ventes} radius={[6, 6, 0, 0]} maxBarSize={28} />
+                      <Bar dataKey="depenses" name="Dépenses" fill={COULEURS.depenses} radius={[6, 6, 0, 0]} maxBarSize={28} />
+                      <Line type="monotone" dataKey="benefice" name="Bénéfice net" stroke={COULEURS.benefice}
+                        strokeWidth={2.5} dot={false} activeDot={{ r: 4 }} />
+                    </ComposedChart>
+                  </ResponsiveContainer>
+                </div>
+              ) : (
+                <p className="rpt-empty">Aucune vente ni dépense sur cette période.</p>
+              )}
             </article>
 
-            <article className="kpi-card">
-              <div className="kpi-label">Ventes encaissées</div>
-              <div className="kpi-value">{formatGNF(rapport.stats.ventesEncaissees)}</div>
-              <div className="kpi-meta">Montants facturés réellement encaissés</div>
-            </article>
-
-            <article className="kpi-card">
-              <div className="kpi-label">Coût total des ventes</div>
-              <div className="kpi-value">{formatGNF(rapport.stats.coutTotalVentes)}</div>
-              <div className="kpi-meta">Coût d’achat global des produits vendus</div>
-            </article>
-
-            <article className="kpi-card">
-              <div className="kpi-label">Bénéfice net des ventes</div>
-              <div className="kpi-value">{formatGNF(rapport.stats.beneficeNetVentes)}</div>
-              <div className="kpi-meta">Après coût d’achat et livraison</div>
-            </article>
-
-            <article className="kpi-card">
-              <div className="kpi-label">Total dépenses</div>
-              <div className="kpi-value">{formatGNF(rapport.stats.totalDepenses)}</div>
-              <div className="kpi-meta">Dépenses enregistrées sur la période</div>
-            </article>
-
-            <article className="kpi-card">
-              <div className="kpi-label">Caisse nette</div>
-              <div className="kpi-value">{formatGNF(rapport.stats.caisseNette)}</div>
-              <div className="kpi-meta">Bénéfice net + remboursements - dépenses</div>
-            </article>
-
-            <article className="kpi-card">
-              <div className="kpi-label">Crédits en cours</div>
-              <div className="kpi-value">{formatGNF(rapport.stats.creditsEnCours)}</div>
-              <div className="kpi-meta">Montant restant à récupérer</div>
-            </article>
-
-            <article className="kpi-card">
-              <div className="kpi-label">Remboursements</div>
-              <div className="kpi-value">{formatGNF(rapport.stats.totalRemboursements)}</div>
-              <div className="kpi-meta">Montants récupérés sur la période</div>
-            </article>
-
-            <article className="kpi-card">
-              <div className="kpi-label">Nombre de ventes</div>
-              <div className="kpi-value">{rapport.stats.nombreVentes}</div>
-              <div className="kpi-meta">Total des ventes enregistrées</div>
+            <article className="page-card rpt-points">
+              <div className="rpt-card-head">
+                <h3>Points clés</h3>
+                <p>Calculés automatiquement</p>
+              </div>
+              <ul>
+                <li>
+                  <span className="rpt-ico"><Trophy size={18} aria-hidden="true" /></span>
+                  <div>
+                    <small>{r.pointsCles.parMois ? 'Meilleur mois' : 'Meilleur jour'}</small>
+                    <strong>
+                      {r.pointsCles.meilleurPoint
+                        ? `${r.pointsCles.meilleurPoint.jour} · ${formatGNF(r.pointsCles.meilleurPoint.ventes)}`
+                        : 'Aucune vente'}
+                    </strong>
+                  </div>
+                </li>
+                <li>
+                  <span className="rpt-ico"><Star size={18} aria-hidden="true" /></span>
+                  <div>
+                    <small>Produit star</small>
+                    <strong>
+                      {r.pointsCles.produitStar
+                        ? `${r.pointsCles.produitStar.nom} · ${formatGNF(r.pointsCles.produitStar.chiffre_affaires)}`
+                        : '-'}
+                    </strong>
+                  </div>
+                </li>
+                <li>
+                  <span className="rpt-ico"><Percent size={18} aria-hidden="true" /></span>
+                  <div>
+                    <small>Marge moyenne</small>
+                    <strong>{r.pointsCles.margeMoyenne === null ? '-' : `${r.pointsCles.margeMoyenne} % du chiffre d’affaires`}</strong>
+                  </div>
+                </li>
+                <li>
+                  <span className="rpt-ico"><ShoppingBasket size={18} aria-hidden="true" /></span>
+                  <div>
+                    <small>Panier moyen</small>
+                    <strong>{formatGNF(r.pointsCles.panierMoyen)} par vente</strong>
+                  </div>
+                </li>
+              </ul>
             </article>
           </section>
 
-          <section className="page-card no-print">
-            <div className="section-head">
-              <div>
-                <h2>Graphiques</h2>
-                <p>Visualisation de l’évolution des ventes, dépenses et remboursements.</p>
+          {top5.length ? (
+            <section className="page-card rpt-chart-card no-print">
+              <div className="rpt-card-head">
+                <h3>5 meilleurs produits</h3>
+                <p>Par chiffre d’affaires et quantité vendue</p>
               </div>
-            </div>
-
-            {rapport.series.length === 0 ? (
-              <p>Aucune donnée graphique disponible sur cette période.</p>
-            ) : (
-              <div className="charts-grid">
-                <article className="chart-card">
-                  <h3>Ventes par jour</h3>
-                  <div className="chart-box">
-                    <ResponsiveContainer width="100%" height={280}>
-                      <LineChart data={rapport.series}>
-                        <CartesianGrid strokeDasharray="3 3" />
-                        <XAxis dataKey="jour" />
-                        <YAxis />
-                        <Tooltip formatter={(value) => formatGNF(value)} />
-                        <Legend />
-                        <Line type="monotone" dataKey="ventes" name="Ventes" strokeWidth={3} />
-                      </LineChart>
-                    </ResponsiveContainer>
-                  </div>
-                </article>
-
-                <article className="chart-card">
-                  <h3>Dépenses par jour</h3>
-                  <div className="chart-box">
-                    <ResponsiveContainer width="100%" height={280}>
-                      <LineChart data={rapport.series}>
-                        <CartesianGrid strokeDasharray="3 3" />
-                        <XAxis dataKey="jour" />
-                        <YAxis />
-                        <Tooltip formatter={(value) => formatGNF(value)} />
-                        <Legend />
-                        <Line type="monotone" dataKey="depenses" name="Dépenses" strokeWidth={3} />
-                      </LineChart>
-                    </ResponsiveContainer>
-                  </div>
-                </article>
-
-                <article className="chart-card">
-                  <h3>Remboursements par jour</h3>
-                  <div className="chart-box">
-                    <ResponsiveContainer width="100%" height={280}>
-                      <LineChart data={rapport.series}>
-                        <CartesianGrid strokeDasharray="3 3" />
-                        <XAxis dataKey="jour" />
-                        <YAxis />
-                        <Tooltip formatter={(value) => formatGNF(value)} />
-                        <Legend />
-                        <Line
-                          type="monotone"
-                          dataKey="remboursements"
-                          name="Remboursements"
-                          strokeWidth={3}
-                        />
-                      </LineChart>
-                    </ResponsiveContainer>
-                  </div>
-                </article>
+              <div className="rpt-chart rpt-chart-top" style={{ height: 56 + top5.length * 44 }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={top5} layout="vertical" margin={{ top: 0, right: 16, left: 0, bottom: 0 }}>
+                    <CartesianGrid horizontal={false} stroke="#eef2f7" />
+                    <XAxis type="number" tickFormatter={formatCompact} tickLine={false} axisLine={false}
+                      fontSize={12} tick={{ fill: '#667085' }} />
+                    <YAxis type="category" dataKey="court" width={160} tickLine={false} axisLine={false}
+                      fontSize={12} tick={{ fill: '#0f172a' }} />
+                    <Tooltip
+                      cursor={{ fill: 'rgba(37, 99, 235, 0.06)' }}
+                      formatter={(value, _n, item) => [`${formatGNF(value)} · ${item.payload.quantite_vendue} vendu(s)`, 'Chiffre d’affaires']}
+                      labelFormatter={(_l, items) => items?.[0]?.payload?.nom || ''}
+                    />
+                    <Bar dataKey="chiffre_affaires" name="Chiffre d’affaires" fill={COULEURS.ventes}
+                      radius={[0, 6, 6, 0]} maxBarSize={24} />
+                  </BarChart>
+                </ResponsiveContainer>
               </div>
-            )}
-          </section>
-
-          <section className="content-grid">
-            <article className="data-card">
-              <div className="data-card-head">
-                <div>
-                  <h3>Résumé opérationnel</h3>
-                  <p>Vue d’ensemble des activités sur la période sélectionnée.</p>
-                </div>
-              </div>
-
-              <div className="report-summary-list">
-                <div className="report-summary-item">
-                  <span>Nombre de dépenses</span>
-                  <strong>{rapport.stats.nombreDepenses}</strong>
-                </div>
-
-                <div className="report-summary-item">
-                  <span>Nombre de crédits</span>
-                  <strong>{rapport.stats.nombreCredits}</strong>
-                </div>
-
-                <div className="report-summary-item">
-                  <span>Frais de livraison</span>
-                  <strong>{formatGNF(rapport.stats.totalLivraison)}</strong>
-                </div>
-              </div>
-            </article>
-
-            <article className="data-card">
-              <div className="data-card-head">
-                <div>
-                  <h3>Période analysée</h3>
-                  <p>Cadre temporel utilisé pour le calcul du rapport.</p>
-                </div>
-              </div>
-
-              <div className="report-summary-list">
-                <div className="report-summary-item">
-                  <span>Début</span>
-                  <strong>{formatDate(rapport.start)}</strong>
-                </div>
-
-                <div className="report-summary-item">
-                  <span>Fin</span>
-                  <strong>{formatDate(rapport.end)}</strong>
-                </div>
-
-                <div className="report-summary-item">
-                  <span>Filtre</span>
-                  <strong>
-                    {periodOptions.find((item) => item.value === rapport.period)?.label || '-'}
-                  </strong>
-                </div>
-              </div>
-            </article>
-          </section>
+            </section>
+          ) : null}
 
           <section className="page-card">
             <div className="section-head">
@@ -566,7 +646,7 @@ export default function RapportsPage() {
               </>
             )}
           </section>
-        </>
+        </div>
       ) : null}
     </>
   );

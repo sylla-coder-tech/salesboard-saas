@@ -1,36 +1,67 @@
 import { supabase } from '../../../lib/supabaseClient';
 import { getMyProfile } from '../../auth/services/profileService';
 
-function getDateRange(period) {
+const JOUR_MS = 24 * 60 * 60 * 1000;
+
+function debutJour(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
+function finJour(d) { const x = new Date(d); x.setHours(23, 59, 59, 999); return x; }
+
+/**
+ * Période analysée et période précédente de même durée (pour comparer).
+ * period : today | 7days | 30days | month | lastmonth | year | custom
+ * Pour custom, debut / fin au format AAAA-MM-JJ.
+ */
+export function getPeriodes(period, debut, fin) {
   const now = new Date();
-  const start = new Date(now);
-  const end = new Date(now);
+  let start; let end = finJour(now); let prevStart; let prevEnd;
 
   if (period === 'today') {
-    start.setHours(0, 0, 0, 0);
-    end.setHours(23, 59, 59, 999);
+    start = debutJour(now);
   } else if (period === '7days') {
-    start.setDate(now.getDate() - 6);
-    start.setHours(0, 0, 0, 0);
-    end.setHours(23, 59, 59, 999);
-  } else if (period === '30days') {
-    start.setDate(now.getDate() - 29);
-    start.setHours(0, 0, 0, 0);
-    end.setHours(23, 59, 59, 999);
+    start = debutJour(new Date(now.getTime() - 6 * JOUR_MS));
+  } else if (period === 'month') {
+    start = new Date(now.getFullYear(), now.getMonth(), 1);
+    prevStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    prevEnd = finJour(new Date(now.getFullYear(), now.getMonth() - 1, Math.min(now.getDate(), new Date(now.getFullYear(), now.getMonth(), 0).getDate())));
+  } else if (period === 'lastmonth') {
+    start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    end = finJour(new Date(now.getFullYear(), now.getMonth(), 0));
+    prevStart = new Date(now.getFullYear(), now.getMonth() - 2, 1);
+    prevEnd = finJour(new Date(now.getFullYear(), now.getMonth() - 1, 0));
   } else if (period === 'year') {
-    start.setMonth(0, 1);
-    start.setHours(0, 0, 0, 0);
-    end.setHours(23, 59, 59, 999);
+    start = new Date(now.getFullYear(), 0, 1);
+    prevStart = new Date(now.getFullYear() - 1, 0, 1);
+    prevEnd = finJour(new Date(now.getFullYear() - 1, now.getMonth(), now.getDate()));
+  } else if (period === 'custom' && debut && fin) {
+    start = debutJour(new Date(`${debut}T00:00:00`));
+    end = finJour(new Date(`${fin}T00:00:00`));
+    if (end < start) [start, end] = [debutJour(end), finJour(start)];
   } else {
-    start.setMonth(0, 1);
-    start.setHours(0, 0, 0, 0);
-    end.setHours(23, 59, 59, 999);
+    start = debutJour(new Date(now.getTime() - 29 * JOUR_MS));
+  }
+
+  if (!prevStart) {
+    const duree = end.getTime() - start.getTime();
+    prevEnd = new Date(start.getTime() - 1);
+    prevStart = new Date(prevEnd.getTime() - duree);
   }
 
   return {
-    start: start.toISOString(),
-    end: end.toISOString(),
+    start: start.toISOString(), end: end.toISOString(),
+    prevStart: prevStart.toISOString(), prevEnd: prevEnd.toISOString(),
   };
+}
+
+/* Supabase renvoie au plus 1 000 lignes par requête : on lit toutes les pages */
+async function toutLire(construire, taille = 1000) {
+  const lignes = [];
+  for (let debut = 0; ; debut += taille) {
+    const { data, error } = await construire().range(debut, debut + taille - 1);
+    if (error) throw error;
+    lignes.push(...(data || []));
+    if (!data || data.length < taille) break;
+  }
+  return lignes;
 }
 
 function toNumber(value) {
@@ -39,13 +70,6 @@ function toNumber(value) {
 
 function sumField(rows, field) {
   return (rows || []).reduce((sum, row) => sum + toNumber(row?.[field]), 0);
-}
-
-function formatDayKey(dateValue) {
-  const date = new Date(dateValue);
-  const day = String(date.getDate()).padStart(2, '0');
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  return `${day}/${month}`;
 }
 
 function groupSalesRows(rows = []) {
@@ -139,175 +163,135 @@ function buildTopProduits(ventes = []) {
   });
 }
 
-function buildDailySeries(ventes = [], depenses = [], remboursements = []) {
-  const dailyMap = new Map();
+const MOIS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
 
-  ventes.forEach((vente) => {
-    const key = formatDayKey(vente.dateAchat || vente.created_at);
-
-    if (!dailyMap.has(key)) {
-      dailyMap.set(key, {
-        jour: key,
-        ventes: 0,
-        depenses: 0,
-        remboursements: 0,
-      });
-    }
-
-    dailyMap.get(key).ventes += toNumber(vente.total_articles);
-  });
-
-  depenses.forEach((depense) => {
-    const key = formatDayKey(depense.date_depense || depense.created_at);
-
-    if (!dailyMap.has(key)) {
-      dailyMap.set(key, {
-        jour: key,
-        ventes: 0,
-        depenses: 0,
-        remboursements: 0,
-      });
-    }
-
-    dailyMap.get(key).depenses += toNumber(depense.montant);
-  });
-
-  remboursements.forEach((item) => {
-    const key = formatDayKey(item.date_remboursement || item.created_at);
-
-    if (!dailyMap.has(key)) {
-      dailyMap.set(key, {
-        jour: key,
-        ventes: 0,
-        depenses: 0,
-        remboursements: 0,
-      });
-    }
-
-    dailyMap.get(key).remboursements += toNumber(item.montant);
-  });
-
-  return Array.from(dailyMap.values()).sort((a, b) => {
-    const [dayA, monthA] = a.jour.split('/').map(Number);
-    const [dayB, monthB] = b.jour.split('/').map(Number);
-    if (monthA !== monthB) return monthA - monthB;
-    return dayA - dayB;
-  });
+function cleDate(valeur, parMois) {
+  const d = new Date(valeur);
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  return parMois ? `${d.getFullYear()}-${m}` : `${d.getFullYear()}-${m}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-export async function getRapportGlobal(period = '30days') {
+/**
+ * Évolution sur la période : un point par jour (ou par mois au-delà de 62 jours),
+ * dans l'ordre chronologique, y compris les jours sans activité.
+ */
+function buildSeries(start, end, ventes = [], depenses = [], remboursements = []) {
+  const debut = new Date(start); const fin = new Date(end);
+  const parMois = (fin - debut) / JOUR_MS > 62;
+  const points = new Map();
+
+  const curseur = parMois ? new Date(debut.getFullYear(), debut.getMonth(), 1) : debutJour(debut);
+  while (curseur <= fin) {
+    const cle = cleDate(curseur, parMois);
+    points.set(cle, {
+      cle,
+      jour: parMois
+        ? `${MOIS[curseur.getMonth()]} ${String(curseur.getFullYear()).slice(2)}`
+        : `${String(curseur.getDate()).padStart(2, '0')}/${String(curseur.getMonth() + 1).padStart(2, '0')}`,
+      ventes: 0, depenses: 0, remboursements: 0, benefice: 0,
+    });
+    if (parMois) curseur.setMonth(curseur.getMonth() + 1); else curseur.setDate(curseur.getDate() + 1);
+  }
+
+  const ajouter = (date, champ, montant) => {
+    const point = points.get(cleDate(date, parMois));
+    if (point) point[champ] += montant;
+  };
+  ventes.forEach((v) => {
+    ajouter(v.dateAchat || v.created_at, 'ventes', toNumber(v.total_articles));
+    ajouter(v.dateAchat || v.created_at, 'benefice', toNumber(v.benefice));
+  });
+  depenses.forEach((d) => ajouter(d.date_depense || d.created_at, 'depenses', toNumber(d.montant)));
+  remboursements.forEach((r) => ajouter(r.date_remboursement || r.created_at, 'remboursements', toNumber(r.montant)));
+
+  return { series: Array.from(points.values()), parMois };
+}
+
+/* Variation en % par rapport à la période précédente (null si pas de base) */
+function variation(actuel, precedent) {
+  if (!precedent) return actuel ? null : 0;
+  return Math.round(((actuel - precedent) / Math.abs(precedent)) * 100);
+}
+
+export async function getRapportGlobal(period = '30days', debut = null, fin = null) {
   const profile = await getMyProfile();
-  const { start, end } = getDateRange(period);
+  const E = profile.entreprise_id;
+  const { start, end, prevStart, prevEnd } = getPeriodes(period, debut, fin);
 
-  const [ventesRes, depensesRes, creditsRes, remboursementsRes] = await Promise.all([
-    supabase
-      .from('ventes_details')
-      .select('*')
-      .eq('entreprise_id', profile.entreprise_id)
-      .gte('dateAchat', start)
-      .lte('dateAchat', end),
-
-    supabase
-      .from('depenses')
-      .select('*')
-      .eq('entreprise_id', profile.entreprise_id)
-      .gte('date_depense', start)
-      .lte('date_depense', end),
-
-    supabase
-      .from('credits_clients')
-      .select('*')
-      .eq('entreprise_id', profile.entreprise_id)
-      .gte('date_credit', start)
-      .lte('date_credit', end),
-
-    supabase
-      .from('remboursements_credit')
-      .select('*')
-      .eq('entreprise_id', profile.entreprise_id)
-      .gte('date_remboursement', start)
-      .lte('date_remboursement', end),
+  const [ventesRows, depenses, credits, remboursements, ventesPrecRows, depensesPrec] = await Promise.all([
+    toutLire(() => supabase.from('ventes_details').select('*').eq('entreprise_id', E)
+      .gte('dateAchat', start).lte('dateAchat', end).order('id', { ascending: false })),
+    toutLire(() => supabase.from('depenses').select('*').eq('entreprise_id', E)
+      .gte('date_depense', start).lte('date_depense', end).order('id')),
+    toutLire(() => supabase.from('credits_clients').select('*').eq('entreprise_id', E)
+      .gte('date_credit', start).lte('date_credit', end).order('id')),
+    toutLire(() => supabase.from('remboursements_credit').select('*').eq('entreprise_id', E)
+      .gte('date_remboursement', start).lte('date_remboursement', end).order('id')),
+    // Période précédente : uniquement ce qu'il faut pour comparer
+    toutLire(() => supabase.from('ventes_details')
+      .select('*').eq('entreprise_id', E)
+      .gte('dateAchat', prevStart).lte('dateAchat', prevEnd).order('id')),
+    toutLire(() => supabase.from('depenses').select('id, montant').eq('entreprise_id', E)
+      .gte('date_depense', prevStart).lte('date_depense', prevEnd).order('id')),
   ]);
-
-  if (ventesRes.error) throw ventesRes.error;
-  if (depensesRes.error) throw depensesRes.error;
-  if (creditsRes.error) throw creditsRes.error;
-  if (remboursementsRes.error) throw remboursementsRes.error;
-
-  const ventesRows = ventesRes.data || [];
-  const depenses = depensesRes.data || [];
-  const credits = creditsRes.data || [];
-  const remboursements = remboursementsRes.data || [];
 
   const ventes = groupSalesRows(ventesRows);
 
-  const chiffreAffaires = ventes.reduce(
-    (sum, vente) => sum + toNumber(vente.total_articles),
-    0
-  );
+  // Une vente peut avoir plusieurs lignes : on ne compte chaque vente qu'une fois
+  const ventesPrec = Array.from(new Map(ventesPrecRows.map((r) => [r.id, r])).values());
+  const precedent = {
+    chiffreAffaires: ventesPrec.reduce((s, v) => s + toNumber(v.total_articles), 0),
+    beneficeNetVentes: ventesPrec.reduce((s, v) => s + toNumber(v.benefice_net ?? v.benefice), 0),
+    nombreVentes: ventesPrec.length,
+    totalDepenses: sumField(depensesPrec, 'montant'),
+  };
 
-  const totalLivraison = ventes.reduce(
-    (sum, vente) => sum + toNumber(vente.fraisLivraison),
-    0
-  );
-
-  const coutTotalVentes = ventes.reduce(
-    (sum, vente) => sum + toNumber(vente.cout_total_vente),
-    0
-  );
-
+  const chiffreAffaires = ventes.reduce((sum, vente) => sum + toNumber(vente.total_articles), 0);
+  const totalLivraison = ventes.reduce((sum, vente) => sum + toNumber(vente.fraisLivraison), 0);
+  const coutTotalVentes = ventes.reduce((sum, vente) => sum + toNumber(vente.cout_total_vente), 0);
   const ventesEncaissees = ventes
     .filter((vente) => String(vente.statut || '').toLowerCase() !== 'en_attente')
     .reduce((sum, vente) => sum + toNumber(vente.total_vente), 0);
-
-  const beneficeNetVentes = ventes.reduce(
-    (sum, vente) => sum + toNumber(vente.benefice),
-    0
-  );
-
+  const beneficeNetVentes = ventes.reduce((sum, vente) => sum + toNumber(vente.benefice), 0);
   const totalDepenses = sumField(depenses, 'montant');
   const totalRemboursements = sumField(remboursements, 'montant');
-
   const creditsEnCours = credits
     .filter((item) => toNumber(item.reste_a_payer) > 0)
     .reduce((sum, item) => sum + toNumber(item.reste_a_payer), 0);
-
-  const totalCredits = credits.reduce(
-    (sum, item) => sum + toNumber(item.montant_total),
-    0
-  );
-
-  const totalCreditsPayes = credits.reduce(
-    (sum, item) => sum + toNumber(item.montant_paye),
-    0
-  );
-
+  const totalCredits = credits.reduce((sum, item) => sum + toNumber(item.montant_total), 0);
+  const totalCreditsPayes = credits.reduce((sum, item) => sum + toNumber(item.montant_paye), 0);
   const caisseNette = beneficeNetVentes + totalRemboursements - totalDepenses;
 
   const topProduits = buildTopProduits(ventes);
-  const series = buildDailySeries(ventes, depenses, remboursements);
+  const { series, parMois } = buildSeries(start, end, ventes, depenses, remboursements);
+
+  // Points clés calculés automatiquement
+  const meilleurPoint = series.reduce((m, p) => (p.ventes > (m?.ventes || 0) ? p : m), null);
+  const produitStar = [...topProduits].sort((a, b) => b.chiffre_affaires - a.chiffre_affaires)[0] || null;
+  const pointsCles = {
+    meilleurPoint, parMois,
+    produitStar,
+    margeMoyenne: chiffreAffaires ? Math.round((beneficeNetVentes / chiffreAffaires) * 100) : null,
+    panierMoyen: ventes.length ? Math.round(chiffreAffaires / ventes.length) : 0,
+  };
 
   return {
-    period,
-    start,
-    end,
+    period, start, end, prevStart, prevEnd,
     stats: {
-      chiffreAffaires,
-      ventesEncaissees,
-      totalLivraison,
-      totalDepenses,
-      caisseNette,
-      creditsEnCours,
-      totalCredits,
-      totalCreditsPayes,
-      totalRemboursements,
-      coutTotalVentes,
-      beneficeNetVentes,
-      nombreVentes: ventes.length,
-      nombreDepenses: depenses.length,
-      nombreCredits: credits.length,
-      nombreRemboursements: remboursements.length,
+      chiffreAffaires, ventesEncaissees, totalLivraison, totalDepenses, caisseNette,
+      creditsEnCours, totalCredits, totalCreditsPayes, totalRemboursements,
+      coutTotalVentes, beneficeNetVentes,
+      nombreVentes: ventes.length, nombreDepenses: depenses.length,
+      nombreCredits: credits.length, nombreRemboursements: remboursements.length,
     },
+    precedent,
+    variations: {
+      chiffreAffaires: variation(chiffreAffaires, precedent.chiffreAffaires),
+      beneficeNetVentes: variation(beneficeNetVentes, precedent.beneficeNetVentes),
+      nombreVentes: variation(ventes.length, precedent.nombreVentes),
+      totalDepenses: variation(totalDepenses, precedent.totalDepenses),
+    },
+    pointsCles,
     topProduits,
     series,
     ventes,
