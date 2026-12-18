@@ -36,7 +36,9 @@ Deno.serve(async (req) => {
       )
     }
 
-    const { entreprise_id, email, role, redirectTo } = await req.json()
+    const { entreprise_id, email, role, redirectTo, mode } = await req.json()
+    // mode 'lien' : on ne passe pas par l'email, on renvoie un lien à partager (WhatsApp…)
+    const parLien = mode === 'lien'
 
     if (!entreprise_id || !email || !role) {
       return jsonResponse(
@@ -122,8 +124,9 @@ Deno.serve(async (req) => {
 
     // 2) Vérifier si email déjà utilisé dans auth (en parcourant toutes les pages :
     //    listUsers() seul ne renvoie que les 50 premiers comptes)
-    let alreadyUsed = false
-    for (let page = 1; page <= 100 && !alreadyUsed; page++) {
+    // deno-lint-ignore no-explicit-any
+    let existingUser: any = null
+    for (let page = 1; page <= 100 && !existingUser; page++) {
       const { data: usersPage, error: listUsersError } =
         await supabaseAdmin.auth.admin.listUsers({ page, perPage: 1000 })
 
@@ -140,10 +143,21 @@ Deno.serve(async (req) => {
       }
 
       const users = usersPage?.users || []
-      alreadyUsed = users.some(
-        (user) => String(user.email || '').toLowerCase() === cleanEmail
-      )
+      existingUser =
+        users.find((user) => String(user.email || '').toLowerCase() === cleanEmail) || null
       if (users.length < 1000) break
+    }
+
+    // Un compte qui a seulement été invité (jamais activé) n'est PAS un compte utilisé :
+    // on peut lui renvoyer une invitation. Seul un compte rattaché à une entreprise bloque.
+    let alreadyUsed = false
+    if (existingUser) {
+      const { data: existingProfile } = await supabaseAdmin
+        .from('profils')
+        .select('id, entreprise_id')
+        .eq('id', existingUser.id)
+        .maybeSingle()
+      alreadyUsed = Boolean(existingProfile?.entreprise_id)
     }
 
     if (alreadyUsed) {
@@ -178,35 +192,29 @@ Deno.serve(async (req) => {
       )
     }
 
-    if (existingInvitation) {
-      return jsonResponse(
-        {
-          step: 'invitation_already_exists',
-          error: 'INVITATION_ALREADY_EXISTS',
-          message:
-            'Une invitation en attente existe déjà pour cet email. Supprimez-la ou attendez son expiration avant d’en envoyer une nouvelle.',
-        },
-        400
-      )
-    }
-
-    // 4) Enregistrer d’abord l’invitation
-    const invitationPayload = {
-      entreprise_id,
-      email: cleanEmail,
-      role: cleanRole,
-      token,
-      statut: 'en_attente',
-      expire_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-      email_envoye: false,
-      email_erreur: null,
-    }
-
-    const { data: invitationData, error: invitationError } = await supabaseAdmin
-      .from('invitations_entreprise')
-      .insert(invitationPayload)
-      .select()
-      .single()
+    // 4) Enregistrer l’invitation, ou réutiliser celle en attente (renvoi)
+    const expireAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+    const { data: invitationData, error: invitationError } = existingInvitation
+      ? await supabaseAdmin
+          .from('invitations_entreprise')
+          .update({ role: cleanRole, expire_at: expireAt, email_erreur: null })
+          .eq('id', existingInvitation.id)
+          .select()
+          .single()
+      : await supabaseAdmin
+          .from('invitations_entreprise')
+          .insert({
+            entreprise_id,
+            email: cleanEmail,
+            role: cleanRole,
+            token,
+            statut: 'en_attente',
+            expire_at: expireAt,
+            email_envoye: false,
+            email_erreur: null,
+          })
+          .select()
+          .single()
 
     if (invitationError) {
       console.error('[invite-company-user] insert invitation', invitationError)
@@ -221,25 +229,66 @@ Deno.serve(async (req) => {
     }
 
     // 5) Construire un redirectTo FIABLE avec le token métier
+    const invitationToken = invitationData.token
     const baseRedirect =
-      redirectTo || 'http://localhost:5173/accept-invitation'
+      redirectTo && /^https?:\/\//.test(redirectTo)
+        ? redirectTo
+        : 'http://localhost:5173/accept-invitation'
 
     const safeRedirectTo = baseRedirect.includes('?')
-      ? `${baseRedirect}&token=${encodeURIComponent(token)}`
-      : `${baseRedirect}?token=${encodeURIComponent(token)}`
+      ? `${baseRedirect}&token=${encodeURIComponent(invitationToken)}`
+      : `${baseRedirect}?token=${encodeURIComponent(invitationToken)}`
+
+    // Un compte déjà confirmé (mais jamais rattaché) ne peut plus recevoir d'« invite » :
+    // on passe alors par un lien de connexion (magic link).
+    const typeLien = existingUser?.email_confirmed_at ? 'magiclink' : 'invite'
+    const metadata = { entreprise_id, invited_role: cleanRole, invitation_token: invitationToken }
+
+    // 5 bis) Mode lien : générer le lien sans envoyer d'email
+    if (parLien) {
+      const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
+        type: typeLien,
+        email: cleanEmail,
+        options: { redirectTo: safeRedirectTo, data: metadata },
+      // deno-lint-ignore no-explicit-any
+      } as any)
+
+      const hashed = linkData?.properties?.hashed_token
+      if (linkError || !hashed) {
+        console.error('[invite-company-user] generateLink', linkError)
+        return jsonResponse(
+          {
+            step: 'generate_link',
+            error: linkError?.message || 'LINK_FAILED',
+            message: "Impossible de générer le lien d'invitation.",
+          },
+          400
+        )
+      }
+
+      // Le lien pointe vers l'application (et non directement vers Supabase) : la personne
+      // doit cliquer sur « Continuer », donc l'aperçu automatique de WhatsApp ne le consomme pas.
+      const lien = `${safeRedirectTo}&token_hash=${encodeURIComponent(hashed)}&type=${typeLien}`
+      return jsonResponse({
+        success: true,
+        message: "Lien d'invitation généré. Partagez-le avec la personne invitée.",
+        invitation_saved: true,
+        email_sent: false,
+        lien,
+      })
+    }
 
     // 6) Tenter d’envoyer l’email
-    const { error: inviteError } = await supabaseAdmin.auth.admin.inviteUserByEmail(
-      cleanEmail,
-      {
-        redirectTo: safeRedirectTo,
-        data: {
-          entreprise_id,
-          invited_role: cleanRole,
-          invitation_token: token,
-        },
-      }
-    )
+    const { error: inviteError } =
+      typeLien === 'invite'
+        ? await supabaseAdmin.auth.admin.inviteUserByEmail(cleanEmail, {
+            redirectTo: safeRedirectTo,
+            data: metadata,
+          })
+        : await supabaseAdmin.auth.signInWithOtp({
+            email: cleanEmail,
+            options: { shouldCreateUser: false, emailRedirectTo: safeRedirectTo },
+          })
 
     if (inviteError) {
       const lowerMessage = String(inviteError.message || '').toLowerCase()
@@ -247,7 +296,10 @@ Deno.serve(async (req) => {
       let friendlyMessage =
         "L'invitation a été enregistrée, mais l'email n'a pas pu être envoyé."
 
-      if (lowerMessage.includes('rate limit')) {
+      if (lowerMessage.includes('not authorized')) {
+        friendlyMessage =
+          "Invitation enregistrée, mais le service d'email par défaut de Supabase refuse cette adresse (il n'envoie qu'aux membres de votre équipe Supabase). Configurez un SMTP personnalisé, ou utilisez « Copier le lien » dans la page Invitations."
+      } else if (lowerMessage.includes('rate limit')) {
         friendlyMessage =
           "Invitation enregistrée, mais l'email n'a pas pu être envoyé immédiatement à cause de la limite d'envoi. Réessayez plus tard ou utilisez le SMTP personnalisé."
       } else if (
@@ -276,7 +328,7 @@ Deno.serve(async (req) => {
           invitation_saved: true,
           email_sent: false,
         },
-        400
+        200
       )
     }
 
@@ -291,7 +343,9 @@ Deno.serve(async (req) => {
 
     return jsonResponse({
       success: true,
-      message: 'Invitation envoyée avec succès.',
+      message: existingInvitation
+        ? 'Invitation renvoyée avec succès.'
+        : 'Invitation envoyée avec succès.',
       invitation_saved: true,
       email_sent: true,
     })

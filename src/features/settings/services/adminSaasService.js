@@ -1,4 +1,5 @@
 import { supabase } from '../../../lib/supabaseClient';
+import { appelerInvitation } from '../../../lib/invitationApi';
 
 function normalizeId(value) {
   return String(value ?? '').trim();
@@ -211,44 +212,13 @@ export async function updateEntrepriseDateFin(entrepriseId, dateFin) {
 }
 
 export async function inviteCompanyOwner(payload) {
-  const { entreprise_id, email, role = 'owner' } = payload || {};
+  const { entreprise_id, email, role = 'owner', mode = 'email' } = payload || {};
 
   if (!entreprise_id || !email) {
     throw new Error('Entreprise et email sont obligatoires.');
   }
 
-  const {
-    data: { session },
-    error: sessionError,
-  } = await supabase.auth.getSession();
-
-  if (sessionError) throw sessionError;
-
-  if (!session?.access_token) {
-    throw new Error('Session utilisateur introuvable.');
-  }
-
-  const { data, error } = await supabase.functions.invoke('invite-company-user', {
-    body: {
-      entreprise_id,
-      email,
-      role,
-      redirectTo: `${import.meta.env.VITE_APP_URL}/accept-invitation`,
-    },
-    headers: {
-      Authorization: `Bearer ${session.access_token}`,
-    },
-  });
-
-  if (error) {
-    throw new Error(data?.message || error.message || "Erreur lors de l'appel de la fonction.");
-  }
-
-  if (data?.error) {
-    throw new Error(data.message || data.error);
-  }
-
-  return data;
+  return appelerInvitation({ entreprise_id, email, role, mode });
 }
 
 export async function deleteInvitationById(invitationId) {
