@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { supabase } from '../../../lib/supabaseClient';
-import { deleteInvitationById } from '../../settings/services/adminSaasService';
+import { deleteInvitationById, inviteCompanyOwner } from '../../settings/services/adminSaasService';
 
 function formatDate(value) {
   if (!value) return '-';
@@ -22,6 +22,45 @@ export default function AdminInvitationsPage() {
   const [successMsg, setSuccessMsg] = useState('');
   const [statusFilter, setStatusFilter] = useState('tous');
   const [search, setSearch] = useState('');
+  const [actionId, setActionId] = useState(null);
+  const [lienPartage, setLienPartage] = useState(null);
+  const [copie, setCopie] = useState(false);
+
+  async function relancer(item, mode) {
+    try {
+      setActionId(`${mode}-${item.id}`);
+      setError('');
+      setSuccessMsg('');
+      const result = await inviteCompanyOwner({
+        entreprise_id: item.entreprise_id,
+        email: item.email,
+        role: item.role,
+        mode,
+      });
+      if (mode === 'lien' && result?.lien) {
+        setCopie(false);
+        setLienPartage({ email: item.email, lien: result.lien });
+      } else if (result?.email_sent === false) {
+        setError(result.message || "L'email n'a pas pu être envoyé.");
+      } else {
+        setSuccessMsg(result?.message || 'Invitation renvoyée.');
+      }
+      await loadInvitations();
+    } catch (err) {
+      setError(err.message || "Erreur lors de l'invitation.");
+    } finally {
+      setActionId(null);
+    }
+  }
+
+  async function copierLien() {
+    try {
+      await navigator.clipboard.writeText(lienPartage.lien);
+      setCopie(true);
+    } catch {
+      setCopie(false);
+    }
+  }
 
   async function loadInvitations() {
     try {
@@ -261,7 +300,29 @@ export default function AdminInvitationsPage() {
                     <td style={{ maxWidth: 240, wordBreak: 'break-word' }}>
                       {item.email_erreur || '-'}
                     </td>
-                    <td>
+                    <td style={{ whiteSpace: 'nowrap' }}>
+                      {item.statut === 'en_attente' ? (
+                        <>
+                          <button
+                            type="button"
+                            className="table-action-btn"
+                            disabled={Boolean(actionId)}
+                            onClick={() => relancer(item, 'email')}
+                            title="Renvoyer l'email d'invitation"
+                          >
+                            {actionId === `email-${item.id}` ? 'Envoi...' : 'Renvoyer'}
+                          </button>{' '}
+                          <button
+                            type="button"
+                            className="table-action-btn"
+                            disabled={Boolean(actionId)}
+                            onClick={() => relancer(item, 'lien')}
+                            title="Obtenir un lien à envoyer par WhatsApp ou SMS"
+                          >
+                            {actionId === `lien-${item.id}` ? 'Lien...' : 'Lien'}
+                          </button>{' '}
+                        </>
+                      ) : null}
                       <button
                         type="button"
                         className="table-action-btn delete"
@@ -278,6 +339,42 @@ export default function AdminInvitationsPage() {
           </div>
         )}
       </section>
+
+      {lienPartage ? (
+        <div className="modal-overlay">
+          <div className="modal-card">
+            <h3>Lien d’invitation</h3>
+            <p>
+              Envoyez ce lien à <strong>{lienPartage.email}</strong> (WhatsApp, SMS…). En
+              l’ouvrant, la personne clique sur « Continuer l’invitation » puis choisit son mot
+              de passe. Le lien est personnel et à usage unique.
+            </p>
+            <textarea
+              readOnly
+              value={lienPartage.lien}
+              rows={4}
+              style={{ width: '100%', fontSize: 12, wordBreak: 'break-all' }}
+              onFocus={(e) => e.target.select()}
+            />
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 14 }}>
+              <button type="button" className="primary-btn" onClick={copierLien}>
+                {copie ? 'Lien copié ✓' : 'Copier le lien'}
+              </button>
+              <a
+                className="secondary-outline-btn"
+                href={`https://wa.me/?text=${encodeURIComponent(`Bonjour, voici votre invitation SalesBoard : ${lienPartage.lien}`)}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Envoyer par WhatsApp
+              </a>
+              <button type="button" className="secondary-outline-btn" onClick={() => setLienPartage(null)}>
+                Fermer
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {invitationToDelete ? (
         <div className="modal-overlay">
