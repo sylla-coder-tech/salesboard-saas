@@ -48,6 +48,9 @@ function createEmptyLine() {
 const initialForm = {
   lignes: [createEmptyLine()],
   fraisLivraison: '',
+  // 'client' : le client paie la livraison en plus des articles (elle ne touche pas le bénéfice)
+  // 'moi'    : livraison offerte, payée par la boutique (elle réduit le bénéfice)
+  livraisonPayeePar: 'client',
   nomClient: '',
   prenomClient: '',
   telephone: '',
@@ -74,6 +77,9 @@ function groupSales(rows = []) {
         dateAchat: row.dateAchat,
         created_at: row.created_at,
         fraisLivraison: toNumber(row.fraisLivraison),
+        livraisonOfferte:
+          toNumber(row.fraisLivraison) > 0 &&
+          toNumber(row.total_vente) === toNumber(row.total_articles),
         benefice: toNumber(row.benefice_net ?? row.benefice),
         total_articles: toNumber(row.total_articles),
         total_vente: toNumber(row.total_vente),
@@ -282,14 +288,18 @@ export default function VentesPage() {
     [totalArticles, coutTotalVente]
   );
 
+  const livraisonOfferte = form.livraisonPayeePar === 'moi';
+
+  // Livraison payée par le client : il la paie en plus, elle est reversée au livreur,
+  // donc elle ne change pas le bénéfice. Livraison offerte : la boutique la paie.
   const beneficeNet = useMemo(
-    () => beneficeBrut - fraisLivraison,
-    [beneficeBrut, fraisLivraison]
+    () => beneficeBrut - (livraisonOfferte ? fraisLivraison : 0),
+    [beneficeBrut, fraisLivraison, livraisonOfferte]
   );
 
   const totalFacture = useMemo(
-    () => totalArticles + fraisLivraison,
-    [totalArticles, fraisLivraison]
+    () => totalArticles + (livraisonOfferte ? 0 : fraisLivraison),
+    [totalArticles, fraisLivraison, livraisonOfferte]
   );
 
   const produitStats = useMemo(() => {
@@ -339,9 +349,14 @@ export default function VentesPage() {
 
         quantiteVendue += quantiteProduit;
         totalArticlesProduit += totalSousProduit;
-        totalFactureProduit += totalSousProduit + fraisPartProduit;
         totalLivraisonProduit += fraisPartProduit;
-        beneficeTotalProduit += totalBeneficeProduit - fraisPartProduit;
+        if (vente.livraisonOfferte) {
+          totalFactureProduit += totalSousProduit;
+          beneficeTotalProduit += totalBeneficeProduit - fraisPartProduit;
+        } else {
+          totalFactureProduit += totalSousProduit + fraisPartProduit;
+          beneficeTotalProduit += totalBeneficeProduit;
+        }
       }
     });
 
@@ -368,6 +383,7 @@ export default function VentesPage() {
         prix_achat_unitaire: ligne.prix_achat_unitaire || ligne.prixUnitaireStock || 0,
       })),
       fraisLivraison: vente.fraisLivraison ?? '',
+      livraisonPayeePar: vente.livraisonOfferte ? 'moi' : 'client',
       nomClient: vente.nomClient || '',
       prenomClient: vente.prenomClient || '',
       telephone: vente.telephone || '',
@@ -631,6 +647,19 @@ export default function VentesPage() {
               </div>
 
               <div className="form-group">
+                <label htmlFor="livraisonPayeePar">Qui paie la livraison ?</label>
+                <select
+                  id="livraisonPayeePar"
+                  name="livraisonPayeePar"
+                  value={form.livraisonPayeePar}
+                  onChange={handleChange}
+                >
+                  <option value="client">Le client (ajoutée au total)</option>
+                  <option value="moi">Moi : livraison offerte (déduite du bénéfice)</option>
+                </select>
+              </div>
+
+              <div className="form-group">
                 <label>Total facturé</label>
                 <input type="text" value={formatGNF(totalFacture)} readOnly />
               </div>
@@ -860,7 +889,7 @@ export default function VentesPage() {
         <div className="product-stat-value">
           {formatGNF(produitStats.totalFacture)}
         </div>
-        <div className="product-stat-meta">Articles + part de livraison</div>
+        <div className="product-stat-meta">Articles + livraison payée par les clients</div>
       </article>
 
       <article className="product-stat-box">

@@ -52,8 +52,13 @@ export const FAQ = [
   },
   {
     categorie: 'ventes', roles: VENTE, lien: '/ventes',
+    question: 'Comment les frais de livraison sont-ils comptés ?',
+    reponse: "Choisissez « Qui paie la livraison ? » dans la vente. Si c'est le client, les frais s'ajoutent au total facturé et ne changent pas votre bénéfice (vous les reversez au livreur). Si la livraison est offerte, le client ne paie que les articles et les frais sont déduits de votre bénéfice. Bénéfice = prix de vente − prix d'achat (− livraison si offerte).",
+  },
+  {
+    categorie: 'ventes', roles: VENTE, lien: '/ventes',
     question: 'Puis-je modifier une vente ?',
-    reponse: "Oui : bouton « Modifier » dans la liste des ventes (client, statut, date, frais de livraison). Si vous changez les frais de livraison, le total et le bénéfice sont recalculés automatiquement.",
+    reponse: "Oui : bouton « Modifier » dans la liste des ventes (client, statut, date, frais de livraison et qui la paie). Si vous les changez, le total et le bénéfice sont recalculés automatiquement.",
   },
   {
     categorie: 'ventes', roles: TOUS,

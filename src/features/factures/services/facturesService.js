@@ -51,7 +51,8 @@ async function enrichVenteWithLignes(profile, vente) {
     ...vente,
     lignes: lignesNormalisees,
     total_articles: toNumber(vente.total_articles ?? vente.prixAchat),
-    total_vente: toNumber(vente.total_vente ?? vente.prixAchat) + toNumber(vente.fraisLivraison),
+    // total_vente contient déjà la livraison payée par le client : ne pas la rajouter
+    total_vente: toNumber(vente.total_vente ?? vente.prixAchat),
     quantite_totale: toNumber(
       vente.quantite_totale ??
         lignesNormalisees.reduce((sum, ligne) => sum + toNumber(ligne.quantite), 0)

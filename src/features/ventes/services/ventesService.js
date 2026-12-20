@@ -126,6 +126,21 @@ export async function getVentes() {
   return data || [];
 }
 
+/**
+ * Total payé par le client et bénéfice d'une vente.
+ * - Livraison payée par le client : elle s'ajoute au total, mais elle est reversée
+ *   au livreur, donc le bénéfice = articles − coût d'achat.
+ * - Livraison offerte (payée par la boutique) : le client ne paie que les articles,
+ *   et la boutique paie le livreur, donc bénéfice = articles − coût d'achat − livraison.
+ */
+export function calculerTotaux(totalArticles, coutTotalVente, fraisLivraison, payeePar = 'client') {
+  const offerte = payeePar === 'moi';
+  return {
+    totalVente: totalArticles + (offerte ? 0 : fraisLivraison),
+    beneficeNet: totalArticles - coutTotalVente - (offerte ? fraisLivraison : 0),
+  };
+}
+
 export async function addVente(payload) {
   const profile = await getMyProfile();
 
@@ -175,8 +190,9 @@ export async function addVente(payload) {
   const coutTotalVente = lignesCalculees.reduce((sum, ligne) => sum + ligne.cout_total, 0);
   const quantiteTotale = lignesCalculees.reduce((sum, ligne) => sum + ligne.quantite, 0);
   const fraisLivraison = toNumber(payload.fraisLivraison);
-  const totalVente = totalArticles + fraisLivraison;
-  const beneficeNet = totalArticles - coutTotalVente - fraisLivraison;
+  const { totalVente, beneficeNet } = calculerTotaux(
+    totalArticles, coutTotalVente, fraisLivraison, payload.livraisonPayeePar
+  );
 
   const venteData = {
     entreprise_id: profile.entreprise_id,
@@ -235,17 +251,20 @@ export async function updateVente(venteId, payload) {
 
   if (venteActuelleError) throw venteActuelleError;
 
-  // Les frais de livraison entrent dans le total et le bénéfice : on les
-  // recalcule pour que la vente reste cohérente après modification.
+  // On recalcule le total et le bénéfice pour que la vente reste cohérente
+  // après modification des frais ou de qui paie la livraison.
   const fraisLivraison = toNumber(payload.fraisLivraison);
   const totaux = {};
 
   // Anciennes ventes sans total_articles : on ne touche pas aux montants.
   if (venteActuelle.total_articles !== null && venteActuelle.total_articles !== undefined) {
-    const totalArticles = toNumber(venteActuelle.total_articles);
-    const coutTotalVente = toNumber(venteActuelle.cout_total_vente);
-    const beneficeNet = totalArticles - coutTotalVente - fraisLivraison;
-    totaux.total_vente = totalArticles + fraisLivraison;
+    const { totalVente, beneficeNet } = calculerTotaux(
+      toNumber(venteActuelle.total_articles),
+      toNumber(venteActuelle.cout_total_vente),
+      fraisLivraison,
+      payload.livraisonPayeePar
+    );
+    totaux.total_vente = totalVente;
     totaux.benefice = beneficeNet;
     totaux.benefice_net = beneficeNet;
   }
